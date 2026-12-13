@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#334155">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ToD Scanner">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<title>ToD Scanner</title>
+<!--
+  Sinulog Tour of Duty Scanner (Surf Life Saving Cebu)
+  The officers' phone page: Google sign-in, offline roster, QR scanning, Lookup, walk-ins and spare cards.
+  Works with no signal: everything is saved on the phone and sent to the tracker when there is signal.
+
+  HANDOVER: when the tracker moves to another Google account, change only the two lines in CONFIG below
+  (the new web app address and the new Google Client ID), then upload this file to GitHub again.
+
+  v1.0  13 Dec 2026  First version (Phase 3).
+-->
+<style>
+  :root { --slate:#334155; --dark:#1e293b; --muted:#64748b; --line:#cbd5e1; --band:#f1f5f9; --amber:#fdecc8;
+          --amberText:#7c4a03; --gold:#a16207; --bg:#f8fafc; --white:#fff; --warn:#fff4e5; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:#1f2937;
+               font:16px/1.4 Roboto, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button { font:inherit; border:0; border-radius:12px; padding:12px 16px; background:var(--slate); color:#fff; cursor:pointer; }
+  button.ghost { background:var(--white); color:var(--slate); border:1px solid var(--line); }
+  button.amber { background:var(--gold); }
+  button:disabled { opacity:.5; }
+  input, select, textarea { font:inherit; width:100%; padding:11px 12px; border:1px solid var(--line); border-radius:10px; background:#fff; }
+  label { display:block; margin:10px 0 4px; font-weight:600; font-size:14px; }
+  .hint { color:var(--muted); font-size:13px; }
+  .hidden { display:none !important; }
+  header { position:sticky; top:0; z-index:5; background:var(--slate); color:#fff; padding:10px 14px calc(10px) 14px;
+           padding-top:max(10px, env(safe-area-inset-top)); display:flex; align-items:center; gap:10px; }
+  header h1 { font-size:17px; margin:0; flex:1; }
+  header .dot { width:10px; height:10px; border-radius:50%; background:#94a3b8; }
+  header .dot.on { background:#4ade80; }
+  #banners > div { padding:9px 14px; font-size:14px; border-bottom:1px solid var(--line); display:flex; gap:8px; align-items:center; }
+  #banners .stale { background:#c62828; color:#fff; font-weight:600; }
+  #banners .info { background:var(--amber); color:var(--amberText); }
+  #banners .update { background:var(--dark); color:#fff; }
+  #banners button { padding:6px 10px; font-size:13px; margin-left:auto; }
+  main { padding:12px 14px 96px; max-width:640px; margin:0 auto; }
+  nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:#fff; border-top:1px solid var(--line);
+        padding-bottom:env(safe-area-inset-bottom); z-index:5; }
+  nav button { flex:1; background:none; color:var(--muted); border-radius:0; padding:12px 4px; font-weight:600; position:relative; }
+  nav button.on { color:var(--slate); box-shadow:inset 0 3px 0 var(--slate); }
+  nav .count { position:absolute; top:4px; right:18%; background:var(--gold); color:#fff; border-radius:9px; font-size:11px; padding:1px 6px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px; margin:10px 0; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  .row > * { flex:1; }
+  .big { font-size:20px; font-weight:700; word-break:break-word; overflow-wrap:anywhere; }
+  .name { font-weight:700; word-break:break-word; overflow-wrap:anywhere; }
+  .badge { display:inline-block; font-size:12px; font-weight:700; padding:2px 8px; border-radius:20px; background:var(--band); color:var(--slate); margin:2px 4px 2px 0; }
+  .badge.minor { background:var(--amber); color:var(--amberText); }
+  .badge.warn { background:var(--amber); color:var(--amberText); }
+  .badge.in { background:var(--slate); color:#fff; }
+  #video-wrap { position:relative; border-radius:14px; overflow:hidden; background:#000; aspect-ratio:3/4; max-height:56vh; margin:auto; }
+  #video { width:100%; height:100%; object-fit:cover; display:block; }
+  #frame { position:absolute; inset:18%; border:3px solid rgba(255,255,255,.85); border-radius:16px; }
+  #result { border-left:6px solid var(--slate); }
+  #result.warn { border-left-color:var(--gold); background:var(--warn); }
+  .chips { display:flex; gap:6px; overflow-x:auto; padding:8px 0; }
+  .chips button { white-space:nowrap; padding:7px 12px; font-size:14px; background:#fff; color:var(--slate); border:1px solid var(--line); border-radius:20px; }
+  .chips button.on { background:var(--slate); color:#fff; }
+  .item { padding:12px; border-bottom:1px solid var(--line); background:#fff; }
+  .item:active { background:var(--band); }
+  #list { border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+  .modal { position:fixed; inset:0; background:rgba(15,23,42,.55); z-index:20; display:flex; align-items:flex-end; justify-content:center; }
+  .sheet { background:#fff; width:100%; max-width:640px; max-height:92vh; overflow:auto; border-radius:18px 18px 0 0;
+           padding:18px 16px calc(18px + env(safe-area-inset-bottom)); }
+  .sheet h2 { margin:0 0 8px; font-size:19px; }
+  .sheet .actions { display:flex; flex-direction:column; gap:8px; margin-top:14px; }
+  .sens { background:var(--warn); border:1px solid var(--amber); border-radius:10px; padding:10px; }
+  .check { display:flex; gap:10px; align-items:flex-start; margin:10px 0; font-weight:400; }
+  .check input { width:22px; height:22px; flex:none; margin-top:1px; }
+  table.legend { width:100%; border-collapse:collapse; font-size:15px; }
+  table.legend td { padding:7px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  #screen-gate { padding:28px 18px; max-width:520px; margin:0 auto; text-align:center; }
+  #screen-gate h2 { margin-top:18px; }
+  .err { color:#7c4a03; background:var(--amber); padding:8px 10px; border-radius:8px; margin-top:8px; font-size:14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">ToD Scanner</h1>
+  <span class="hint" id="who" style="color:#cbd5e1"></span>
+  <span class="dot" id="net" title="Signal"></span>
+</header>
+<div id="banners"></div>
+
+<!-- Sign-in / erased screen -->
+<div id="screen-gate" class="hidden">
+  <img src="icon-192.png" alt="" width="84" height="84" style="border-radius:18px">
+  <h2 id="gate-title">Sign in</h2>
+  <p id="gate-text">Officers only. Sign in once with signal; after that the scanner works with no signal.</p>
+  <div id="gbtn" style="display:flex;justify-content:center;margin:16px 0"></div>
+  <p class="err hidden" id="gate-err"></p>
+</div>
+
+<main id="app" class="hidden">
+  <!-- Scan -->
+  <section id="tab-scan">
+    <div id="video-wrap" class="hidden"><video id="video" playsinline muted></video><div id="frame"></div></div>
+    <div class="row" style="margin-top:10px">
+      <button id="btn-cam">Start scanning</button>
+      <button id="btn-torch" class="ghost hidden">Flashlight</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button id="btn-type" class="ghost">Type an ID</button>
+      <button id="btn-legend" class="ghost" style="flex:0 0 56px" aria-label="What the buzzes mean">?</button>
+    </div>
+    <div id="result" class="card hidden"></div>
+  </section>
+
+  <!-- Lookup -->
+  <section id="tab-look" class="hidden">
+    <input id="q" type="search" placeholder="Search name, ID or mobile" autocomplete="off">
+    <div class="chips" id="chips"></div>
+    <div class="hint" id="look-count"></div>
+    <div id="list"></div>
+  </section>
+
+  <!-- Sync and settings -->
+  <section id="tab-sync" class="hidden">
+    <div class="card">
+      <div class="big" id="sync-waiting"></div>
+      <div class="hint" id="sync-last"></div>
+      <div class="row" style="margin-top:10px"><button id="btn-sync">Sync now</button></div>
+      <p class="err hidden" id="sync-err"></p>
+    </div>
+    <div class="card hidden" id="problems"></div>
+    <div class="card">
+      <div class="name">This phone</div>
+      <label for="devname">Phone name (shown in the tracker)</label>
+      <input id="devname" maxlength="40">
+      <label class="check"><input type="checkbox" id="opt-buzz"> Vibrate on each scan</label>
+      <label class="check"><input type="checkbox" id="opt-sound"> Beep on each scan</label>
+      <div class="hint" id="about"></div>
+    </div>
+    <div class="row">
+      <button class="ghost" id="btn-guide">Guide</button>
+      <button class="ghost" id="btn-signout">Sign out</button>
+    </div>
+    <div class="row" style="margin-top:8px"><button class="ghost" id="btn-erase">Erase this phone's copy</button></div>
+  </section>
+</main>
+
+<nav id="nav" class="hidden">
+  <button data-tab="scan" class="on">Scan</button>
+  <button data-tab="look">Lookup</button>
+  <button data-tab="sync">Sync<span class="count hidden" id="nav-count"></span></button>
+</nav>
+
+<div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
+
+<script src="jsQR.js"></script>
+<script>
+'use strict';
+// ---------------- CONFIG (change only these two lines at handover) ----------------
+const CONFIG = {
+  WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
+  CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
+};
+const APP_VERSION = '1.0';
+const TZ = 'Asia/Manila';
+const REPEAT_MS = 5 * 60000, MID_MS = 30 * 60000, STALE_MS = 24 * 3600000;
+
+// ---------------- Storage (everything stays on this phone) ----------------
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('tod.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('tod.' + k, JSON.stringify(v)); } catch (e) { toast('Phone storage is full: sync now.'); } },
+  del(k) { localStorage.removeItem('tod.' + k); }
+};
+let auth = store.get('auth', null);        // { token, exp, email }
+let data = store.get('data', null);        // last copy from the tracker
+let queue = store.get('queue', { walkins: [], updates: [], links: [], scans: [] });
+let hist = store.get('hist', []);          // scans made on this phone (last 3 days)
+let links = store.get('links', []);        // spare card links made on this phone
+let problems = store.get('problems', []);
+let opts = store.get('opts', { buzz: true, sound: true });
+let dev = store.get('dev', null);
+if (!dev) { dev = { code: Math.random().toString(36).slice(2, 6).toUpperCase().replace(/[^A-Z0-9]/g, 'X').padEnd(4, 'X'), name: '' }; store.set('dev', dev); }
+const saveQueue = () => { store.set('queue', queue); renderCounts(); };
+
+// ---------------- Small helpers ----------------
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const ymd = (t) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t));
+const hhmm = (t) => new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }).format(new Date(t));
+const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' day(s) ago'; };
+const devName = () => (dev.name || ((auth && auth.email ? auth.email.split('@')[0] : 'Phone') + ' phone')) + ' (' + dev.code + ')';
+const normMobile = (v) => { let d = String(v || '').replace(/\D/g, ''); if (/^639\d{9}$/.test(d)) d = '0' + d.slice(2); else if (/^9\d{9}$/.test(d)) d = '0' + d; return /^09\d{9}$/.test(d) ? d : ''; };
+const isSpare = (id) => /SLV\*\d+$/.test(String(id || '').toUpperCase());
+const pending = () => queue.walkins.length + queue.updates.length + queue.links.length + queue.scans.length;
+let toastTimer;
+function toast(msg) {
+  let t = $('toast');
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; t.style.cssText = 'position:fixed;left:50%;bottom:88px;transform:translateX(-50%);background:#1e293b;color:#fff;padding:10px 14px;border-radius:10px;z-index:30;max-width:90%;font-size:14px'; document.body.appendChild(t); }
+  t.textContent = msg; t.style.display = 'block'; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = 'none', 3500);
+}
+
+// ---------------- Buzz and beep (legend in the Guide and behind "?") ----------------
+const BUZZ = { ok: [90], repeat: [90, 90, 90], warn: [450], spare: [90, 90, 90, 90, 90] };
+const BEEP = { ok: [[880, 90]], repeat: [[660, 80], [0, 80], [660, 80]], warn: [[300, 450]], spare: [[990, 80], [0, 70], [990, 80], [0, 70], [990, 80]] };
+let audio;
+function feedback(kind) {
+  if (opts.buzz && navigator.vibrate) navigator.vibrate(BUZZ[kind]);
+  if (!opts.sound) return;
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    let t = audio.currentTime;
+    BEEP[kind].forEach(([f, ms]) => {
+      if (f) { const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = f; g.gain.value = 0.15; o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + ms / 1000); }
+      t += ms / 1000;
+    });
+  } catch (e) { /* no sound on this phone */ }
+}
+const LEGEND = `<table class="legend">
+  <tr><td><b>1 short</b></td><td>OK: recorded</td></tr>
+  <tr><td><b>2 short</b></td><td>Repeat scan within 5 minutes (counted once)</td></tr>
+  <tr><td><b>1 long</b></td><td>Warning: read the screen (not cleared, unknown ID, minor, ignored scan)</td></tr>
+  <tr><td><b>3 short</b></td><td>Spare card: link it to a person</td></tr></table>
+  <p class="hint">iPhones don't vibrate from web pages; they beep instead. Turn beeps and vibration on or off in Sync.</p>`;
+
+// ---------------- Roster on this phone ----------------
+let byId = {};
+function rebuild() {
+  byId = {};
+  ((data && data.roster) || []).forEach(p => { byId[p.id] = Object.assign({}, p); });
+  queue.walkins.forEach(w => { byId[w.id] = walkinToPerson(w.id, w.fields, w.consent ? (data && data.dutyYear) : '', true); });
+  queue.updates.forEach(u => {
+    const p = byId[u.id];
+    if (!p || !p.walkin) return;
+    Object.assign(p.walkin, u.fields);
+    Object.assign(p, walkinToPerson(u.id, p.walkin, u.consent ? data.dutyYear : p.walkin['Consent Year'], p.pending));
+  });
+}
+function walkinToPerson(id, f, consentYear, isPending) {
+  const doc = f['Type'] === 'Doctor';
+  const name = cap(f['Family Name']) + ', ' + cap(f['First Name']) + (f['Suffix'] ? ' ' + f['Suffix'] : '') + (f['Middle Initial'] ? ' ' + f['Middle Initial'] : '');
+  return { id, name, category: doc ? 'Doctor' : f['Category'], type: doc ? 'Walk-in Doctor' : 'Walk-in Volunteer',
+    clearance: doc ? 'Cleared (Doctor)' : 'Cleared (Walk-in)', minor: /^(yes|true)$/i.test(String(f['Under 18'])) ? 'Yes' : 'No',
+    mobile: f['Mobile'] || '', allergies: f['Allergies'] || '', conditions: f['Chronic Conditions'] || '', disabilities: f['Physical Disabilities'] || '',
+    medication: f['Medication'] || '', emergencyName: f['Emergency Name'] || '', emergencyRelationship: f['Emergency Relationship'] || '',
+    emergencyPhone: f['Emergency Phone'] || '', walkin: Object.assign({}, f, { 'Consent Year': consentYear || f['Consent Year'] || '' }), pending: !!isPending };
+}
+const cap = (s) => { s = String(s || '').trim().replace(/\s+/g, ' ');   // "dela cruz" / "DELA CRUZ" -> "Dela Cruz" (mixed case kept)
+  return s === s.toLowerCase() || s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s\-'.])([a-zñ])/g, (m, p, c) => p + c.toUpperCase()) : s; };
+const isWalkin = (p) => p && /^Walk-in/.test(p.type || '');
+const isDoctor = (p) => p && (p.category === 'Doctor' || p.type === 'Walk-in Doctor' || p.type === 'Doctor');
+const nameOf = (id) => (byId[id] && byId[id].name) || (/^@TEST-(\d+)$/.test(id) ? 'TEST volunteer ' + (+id.match(/(\d+)$/)[1]) : id);
+const syncedAt = () => (data && data.syncedAt) || 0;
+
+/** Who holds a spare card now: a link made on this phone since the last sync, else the tracker's copy. */
+function holderOf(card) {
+  const mine = links.filter(l => l.card === card && new Date(l.start).getTime() > syncedAt() - 60000)
+    .sort((a, b) => new Date(a.start) - new Date(b.start)).pop();
+  if (mine) return mine.holder;
+  return (byId[card] && byId[card].holder) || '';
+}
+
+/** Today's status for a person: the tracker's copy plus scans on this phone it hasn't counted yet. */
+function statusOf(id, now) {
+  const today = ymd(now || Date.now());
+  let tin = null, out = false, last = null;
+  if (data && data.date === today) {
+    const p = (data.people || []).find(x => x.id === id);
+    if (p && p.timeIn) { tin = new Date(p.timeIn).getTime(); last = tin; out = p.state === 'Timed Out'; }
+  }
+  hist.filter(h => h.holder === id && ymd(h.time) === today && (!h.sent || new Date(h.time).getTime() > syncedAt()))
+    .sort((a, b) => new Date(a.time) - new Date(b.time)).forEach(h => {
+      const t = new Date(h.time).getTime();
+      if (h.action === 'In') { tin = tin ? Math.min(tin, t) : t; out = false; }
+      else if (h.action === 'Out') out = true;
+      else if (!tin) tin = t;
+      else if (!out && t - tin >= MID_MS) out = true;
+      last = Math.max(last || 0, t);
+    });
+  return { tin, out, last };
+}
+
+// ---------------- Recording ----------------
+function record(scanned, holder, t, action, linkId) {
+  const s = { scanId: 'S-' + dev.code + '-' + uid(), time: new Date(t).toISOString(), id: scanned, device: devName() };
+  if (action) s.action = action;
+  queue.scans.push(s);
+  hist.push({ scanId: s.scanId, id: scanned, holder, time: s.time, action: action || '', sent: false, linkId: linkId || '' });
+  const cutoff = Date.now() - 3 * 86400000;
+  hist = hist.filter(h => new Date(h.time).getTime() > cutoff);
+  store.set('hist', hist);
+  saveQueue();
+  soonSync();
+  return s.scanId;
+}
+function undo(scanId) {
+  const h = hist.find(x => x.scanId === scanId);
+  const i = queue.scans.findIndex(x => x.scanId === scanId);
+  if (i === -1) { toast('Already sent to the tracker: it can no longer be undone here.'); return; }
+  queue.scans.splice(i, 1);
+  if (h && h.linkId) {
+    queue.links = queue.links.filter(l => l.linkId !== h.linkId);
+    links = links.filter(l => l.linkId !== h.linkId); store.set('links', links);
+  }
+  hist = hist.filter(x => x.scanId !== scanId); store.set('hist', hist);
+  saveQueue();
+  $('result').classList.add('hidden');
+  toast('Scan undone.');
+}
+
+// ---------------- Scanning ----------------
+let busy = false, lastText = '', lastAt = 0;
+function onCode(text) {
+  const id = String(text || '').trim().toUpperCase();
+  if (!id || busy || !$('modal').classList.contains('hidden')) return;
+  if (id === lastText && Date.now() - lastAt < 4000) return;
+  lastText = id; lastAt = Date.now();
+  handleScan(id, Date.now());
+}
+function handleScan(id, t) {
+  if (!/^@/.test(id)) { feedback('warn'); showResult({ name: 'Not a Tour of Duty card', warnings: ['This code is not an ID: ' + id] }, 'Not recorded', true); return; }
+  if (isSpare(id)) {
+    const h = holderOf(id);
+    if (!h) { feedback('spare'); linkFlow(id, t); return; }
+    feedback('spare');
+    openSheet(`<h2>Spare card ${esc(id)}</h2><p>Linked to <b class="name">${esc(nameOf(h))}</b>.</p>
+      <div class="actions"><button id="sp-yes">Yes, it's ${esc(nameOf(h))}</button><button class="ghost" id="sp-other">Someone else</button>
+      <button class="ghost" id="sp-cancel">Cancel</button></div>`);
+    $('sp-yes').onclick = () => { closeSheet(); decide(id, h, t, ''); };
+    $('sp-other').onclick = () => { closeSheet(); linkFlow(id, t); };
+    $('sp-cancel').onclick = closeSheet;
+    return;
+  }
+  decide(id, id, t, '');
+}
+
+/** Applies the scan rules for one person and records (or asks first for a time out). */
+function decide(scanned, holder, t, linkId) {
+  const p = byId[holder] || { id: holder, name: nameOf(holder), warnings: ['Unknown ID: not in this phone\'s copy (sync, then check)'] };
+  const card = cardOf(p);
+  const st = statusOf(holder, t);
+  const lastMine = hist.filter(h => h.holder === holder).map(h => new Date(h.time).getTime()).sort().pop();
+  if (lastMine && t - lastMine < REPEAT_MS) {
+    const sid = record(scanned, holder, t, '', linkId);
+    feedback('repeat'); showResult(card, 'Repeat scan within 5 minutes (counted once)', false, sid); return;
+  }
+  if (!st.tin) {
+    const sid = record(scanned, holder, t, '', linkId);
+    feedback(card.warnings.length ? 'warn' : 'ok'); showResult(card, 'Time in · ' + hhmm(t), card.warnings.length > 0, sid); return;
+  }
+  if (st.out) { feedback('warn'); showResult(card, 'Already timed out today: scan not recorded', true); return; }
+  if (t - st.tin < MID_MS) {
+    feedback('warn'); showResult(card, 'Scanned ' + Math.round((t - st.tin) / 60000) + ' min after time in (' + hhmm(st.tin) + '): not recorded', true); return;
+  }
+  feedback('ok');
+  openSheet(`<h2>Time out?</h2><p class="big">${esc(card.name)}</p><p class="hint">Timed in at ${hhmm(st.tin)}.</p>
+    <div class="actions"><button id="to-yes">Time out now</button><button class="ghost" id="to-no">Cancel (don't record)</button></div>`);
+  $('to-yes').onclick = () => { closeSheet(); const sid = record(scanned, holder, t, '', linkId); showResult(card, 'Time out · ' + hhmm(t), false, sid); };
+  $('to-no').onclick = () => { closeSheet(); showResult(card, 'Time out cancelled: not recorded', true); };
+}
+function cardOf(p) {
+  const w = (p.warnings || []).slice();
+  if (p.clearance && !/^Cleared/.test(p.clearance)) w.push('Not cleared' + (p.reason ? ': ' + p.reason : ''));
+  return { id: p.id, name: p.name || p.id, category: p.category || '', minor: p.minor === 'Yes', warnings: w, clearance: p.clearance || '' };
+}
+function showResult(c, line, warn, scanId) {
+  const r = $('result');
+  r.className = 'card' + (warn ? ' warn' : '');
+  r.innerHTML = `<div class="big">${esc(c.name)}</div>
+    <div class="hint">${esc(c.id || '')}${c.category ? ' · ' + esc(c.category) : ''}</div>
+    <div>${c.minor ? '<span class="badge minor">Minor</span>' : ''}${(c.warnings || []).map(x => '<span class="badge warn">' + esc(x) + '</span>').join('')}</div>
+    <p style="margin:10px 0 0;font-weight:700">${esc(line)}</p>
+    ${scanId ? '<div class="row" style="margin-top:10px"><button class="ghost" id="btn-undo">Undo this scan</button>' + (byId[c.id] ? '<button class="ghost" id="btn-open">Details</button>' : '') + '</div>' : ''}`;
+  if (scanId) {
+    $('btn-undo').onclick = () => undo(scanId);
+    if ($('btn-open')) $('btn-open').onclick = () => openPerson(c.id);
+  }
+}
+
+// ---------------- Camera ----------------
+let stream = null, track = null, detector = null, raf = 0, canvas, ctx, torchOn = false;
+async function startCam() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
+  } catch (e) { toast('Camera not available: allow camera access for this page.'); return; }
+  const v = $('video'); v.srcObject = stream; await v.play();
+  track = stream.getVideoTracks()[0];
+  $('video-wrap').classList.remove('hidden');
+  $('btn-cam').textContent = 'Stop scanning';
+  const caps = track.getCapabilities ? track.getCapabilities() : {};
+  $('btn-torch').classList.toggle('hidden', !caps.torch);
+  if ('BarcodeDetector' in window) {
+    try { const f = await BarcodeDetector.getSupportedFormats(); if (f.includes('qr_code')) detector = new BarcodeDetector({ formats: ['qr_code'] }); } catch (e) { detector = null; }
+  }
+  canvas = canvas || document.createElement('canvas'); ctx = ctx || canvas.getContext('2d', { willReadFrequently: true });
+  let lastTry = 0;
+  const loop = async (ts) => {
+    raf = requestAnimationFrame(loop);
+    if (ts - lastTry < 160 || v.readyState < 2) return;
+    lastTry = ts;
+    try {
+      if (detector) { const r = await detector.detect(v); if (r.length) onCode(r[0].rawValue); return; }
+      const w = 480, h = Math.round(w * v.videoHeight / v.videoWidth) || 640;
+      canvas.width = w; canvas.height = h; ctx.drawImage(v, 0, 0, w, h);
+      const code = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' });
+      if (code && code.data) onCode(code.data);
+    } catch (e) { /* keep trying */ }
+  };
+  raf = requestAnimationFrame(loop);
+}
+function stopCam() {
+  cancelAnimationFrame(raf);
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; track = null; torchOn = false;
+  $('video-wrap').classList.add('hidden'); $('btn-torch').classList.add('hidden');
+  $('btn-cam').textContent = 'Start scanning';
+}
+$('btn-cam').onclick = () => { feedbackUnlock(); stream ? stopCam() : startCam(); };
+$('btn-torch').onclick = async () => { if (!track) return; torchOn = !torchOn; try { await track.applyConstraints({ advanced: [{ torch: torchOn }] }); } catch (e) { toast('Flashlight not available on this phone.'); } };
+$('btn-type').onclick = () => {
+  openSheet(`<h2>Type an ID</h2><input id="typed" placeholder="@2027-SLV001" autocapitalize="characters" autocomplete="off">
+    <div class="actions"><button id="typed-go">Use this ID</button><button class="ghost" id="typed-x">Cancel</button></div>`);
+  $('typed').focus();
+  $('typed-go').onclick = () => { const v = $('typed').value.trim().toUpperCase(); closeSheet(); if (v) handleScan(v.startsWith('@') ? v : '@' + v, Date.now()); };
+  $('typed-x').onclick = closeSheet;
+};
+$('btn-legend').onclick = () => { openSheet('<h2>What the buzzes mean</h2>' + LEGEND + '<div class="actions"><button id="lg-ok">OK</button></div>'); $('lg-ok').onclick = closeSheet; };
+function feedbackUnlock() { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) { /* ignore */ } }
+
+// ---------------- Sheets (pop-ups) ----------------
+function openSheet(html) { $('sheet').innerHTML = html; $('modal').classList.remove('hidden'); busy = true; }
+function closeSheet() { $('modal').classList.add('hidden'); $('sheet').innerHTML = ''; busy = false; }
+
+// ---------------- Spare cards: link to a person ----------------
+function linkFlow(card, t) {
+  openSheet(`<h2>Who is using spare card ${esc(card)}?</h2>
+    <div class="actions"><button id="lk-vol">Volunteer</button><button id="lk-doc">Doctor</button><button class="ghost" id="lk-x">Cancel</button></div>`);
+  $('lk-vol').onclick = () => pickPerson(card, t, false);
+  $('lk-doc').onclick = () => pickPerson(card, t, true);
+  $('lk-x').onclick = closeSheet;
+}
+function pickPerson(card, t, doctors) {
+  openSheet(`<h2>${doctors ? 'Doctor' : 'Volunteer'} for ${esc(card)}</h2>
+    <input id="pk-q" type="search" placeholder="Search name, ID or mobile" autocomplete="off">
+    <div id="pk-list" style="margin-top:8px;border:1px solid var(--line);border-radius:12px;overflow:hidden;max-height:42vh;overflow-y:auto"></div>
+    <div class="actions"><button class="amber" id="pk-new">+ New walk-in ${doctors ? 'doctor' : 'volunteer'}</button><button class="ghost" id="pk-x">Cancel</button></div>`);
+  const draw = () => {
+    const q = $('pk-q').value.trim().toLowerCase();
+    const list = Object.values(byId).filter(p => !isSpare(p.id) && p.type !== 'Spare Card' && (doctors ? isDoctor(p) : !isDoctor(p)))
+      .filter(p => !q || (p.name + ' ' + p.id + ' ' + (p.mobile || '')).toLowerCase().includes(q))
+      .sort((a, b) => a.name.localeCompare(b.name)).slice(0, 60);
+    $('pk-list').innerHTML = list.length ? list.map(p => `<div class="item" data-id="${esc(p.id)}"><div class="name">${esc(p.name)}</div>
+      <div class="hint">${esc(p.id)} · ${esc(p.category || '')}${isWalkin(p) ? ' · Walk-in' : ''}</div></div>`).join('')
+      : '<div class="item hint">No match. Use "New walk-in" below.</div>';
+    $('pk-list').querySelectorAll('[data-id]').forEach(el => el.onclick = () => chosen(el.dataset.id));
+  };
+  const chosen = (id) => {
+    const p = byId[id];
+    const go = () => { closeSheet(); makeLink(card, id, t); };
+    if (isWalkin(p) && data && String(p.walkin['Consent Year'] || '') !== String(data.dutyYear)) consentAgain(p, go); else go();
+  };
+  $('pk-q').oninput = draw; draw();
+  $('pk-new').onclick = () => walkinForm(doctors, (id) => { closeSheet(); makeLink(card, id, t); });
+  $('pk-x').onclick = closeSheet;
+}
+function makeLink(card, holder, t) {
+  const l = { linkId: 'L-' + dev.code + '-' + uid(), card, holder, start: new Date(t).toISOString() };
+  queue.links.push(l); links.push(l); store.set('links', links); saveQueue();
+  decide(card, holder, t, l.linkId);
+}
+
+// ---------------- Walk-ins ----------------
+const NOTICE = () => `<div class="sens" style="font-size:14px"><b>Data Privacy notice (${esc((data && data.noticeVersion) || 'v1')})</b><br>
+  Surf Life Saving Cebu collects your name, mobile number, health notes and emergency contact for this Tour of Duty:
+  attendance, your safety while on duty, deployment and certificates. Only officers and the tracker's maintainers see them.
+  You may ask to see, correct or delete your details. <a href="privacy.html" target="_blank">Read the full notice</a>.</div>
+  <label class="check"><input type="checkbox" id="cs-w"> I agree to Surf Life Saving Cebu collecting and using my details for this Tour of Duty. <span class="hint">(walk-in ticks)</span></label>
+  <label class="check"><input type="checkbox" id="cs-o"> I explained this notice and witnessed their consent. <span class="hint">(officer ticks)</span></label>`;
+const consentOk = () => $('cs-w').checked && $('cs-o').checked;
+const consentObj = () => ({ walkin: true, officer: true, at: new Date().toISOString(), version: (data && data.noticeVersion) || '' });
+const catOptions = (sel) => ((data && data.categories) || ['Registered Nurse', 'Nursing Graduate (Unlicensed)', 'Student Nurse', 'Allied Health', 'Others'])
+  .filter(c => c !== 'Doctor').map(c => `<option${c === sel ? ' selected' : ''}>${esc(c)}</option>`).join('');
+
+function walkinForm(doctor, done) {
+  openSheet(`<h2>New walk-in ${doctor ? 'doctor' : 'volunteer'}</h2>
+    <label>Family name *</label><input id="w-fam" autocomplete="off">
+    <label>First name *</label><input id="w-first" autocomplete="off">
+    ${doctor ? '' : '<label>Category *</label><select id="w-cat"><option value="">Choose…</option>' + catOptions('') + '</select>'}
+    <label>Mobile number *</label><input id="w-mob" inputmode="tel" placeholder="09XXXXXXXXX">
+    <label class="check"><input type="checkbox" id="w-u18"> Under 18</label>
+    <label>Allergies (optional)</label><input id="w-all">
+    <label>Conditions or limitations (optional)</label><input id="w-cond">
+    <label>Emergency contact name (optional)</label><input id="w-en">
+    <label>Emergency contact number (optional)</label><input id="w-ep" inputmode="tel">
+    ${NOTICE()}
+    <p class="err hidden" id="w-err"></p>
+    <div class="actions"><button id="w-save">Save walk-in</button><button class="ghost" id="w-x">Cancel</button></div>`);
+  $('w-x').onclick = closeSheet;
+  $('w-save').onclick = () => {
+    const err = (m) => { $('w-err').textContent = m; $('w-err').classList.remove('hidden'); };
+    const fam = $('w-fam').value.trim(), first = $('w-first').value.trim(), mob = normMobile($('w-mob').value);
+    const cat = doctor ? 'Doctor' : $('w-cat').value;
+    if (!fam || !first) return err('Family name and first name are required.');
+    if (!doctor && !cat) return err('Choose a category.');
+    if (!mob) return err('Type a valid mobile number (09XXXXXXXXX).');
+    if (!consentOk()) return err('Both consent ticks are needed.');
+    // Same mobile = same person (merged automatically)
+    const same = Object.values(byId).find(p => isWalkin(p) && normMobile(p.mobile) === mob);
+    if (same) {
+      toast('Mobile already on file: using ' + same.name + '.');
+      if (String(same.walkin['Consent Year'] || '') !== String(data && data.dutyYear)) {
+        queue.updates.push({ changeId: 'C-' + dev.code + '-' + uid(), id: same.id, fields: {}, consent: consentObj() }); saveQueue(); rebuild();
+      }
+      return done(same.id);
+    }
+    const seq = (store.get('seq', 0) || 0) + 1; store.set('seq', seq);
+    const id = '@' + ((data && data.dutyYear) || new Date().getFullYear()) + '-W' + dev.code + '-' + String(seq).padStart(3, '0');
+    const fields = { 'Family Name': fam, 'First Name': first, 'Type': doctor ? 'Doctor' : 'Volunteer', 'Category': cat, 'Mobile': mob,
+      'Under 18': $('w-u18').checked ? 'Yes' : 'No', 'Allergies': $('w-all').value.trim(), 'Chronic Conditions': $('w-cond').value.trim(),
+      'Emergency Name': $('w-en').value.trim(), 'Emergency Phone': normMobile($('w-ep').value) || $('w-ep').value.trim() };
+    queue.walkins.push({ id, fields, consent: consentObj(), at: new Date().toISOString() });
+    saveQueue(); rebuild();
+    done(id);
+  };
+}
+function consentAgain(p, done) {
+  openSheet(`<h2>${esc(p.name)}</h2><p>Returning walk-in: their consent for ${esc(data.dutyYear)} is not on file yet.</p>${NOTICE()}
+    <p class="err hidden" id="ca-err"></p>
+    <div class="actions"><button id="ca-ok">Save consent</button><button class="ghost" id="ca-x">Cancel</button></div>`);
+  $('ca-x').onclick = closeSheet;
+  $('ca-ok').onclick = () => {
+    if (!consentOk()) { $('ca-err').textContent = 'Both consent ticks are needed.'; $('ca-err').classList.remove('hidden'); return; }
+    queue.updates.push({ changeId: 'C-' + dev.code + '-' + uid(), id: p.id, fields: {}, consent: consentObj() }); saveQueue(); rebuild();
+    done();
+  };
+}
+const FULL_FIELDS = [['Family Name', 'text'], ['First Name', 'text'], ['Middle Initial', 'text'], ['Suffix', 'text'], ['Nickname', 'text'],
+  ['Type', 'type'], ['Category', 'cat'], ['Mobile', 'tel'], ['Date of Birth', 'date'], ['Under 18', 'yesno'], ['Professional Title', 'text'],
+  ['Occupation', 'text'], ['Program', 'text'], ['School', 'text'], ['Address', 'address'], ['City', 'text'], ['Barangay', 'barangay'],
+  ['Emergency Name', 'text'], ['Emergency Relationship', 'text'], ['Emergency Phone', 'tel'], ['Chronic Conditions', 'text'],
+  ['Physical Disabilities', 'text'], ['Allergies', 'text'], ['Medication', 'text'], ['Notes', 'text']];
+function updateForm(id) {
+  const p = byId[id]; const f = p.walkin || {};
+  const field = ([h, kind], i) => {
+    const v = f[h] == null ? '' : String(f[h]);
+    if (kind === 'type') return `<label>Type</label><select data-h="${h}"><option${v === 'Volunteer' ? ' selected' : ''}>Volunteer</option><option${v === 'Doctor' ? ' selected' : ''}>Doctor</option></select>`;
+    if (kind === 'cat') return `<label>Category (volunteers)</label><select data-h="${h}"><option value=""></option>${catOptions(v)}</select>`;
+    if (kind === 'yesno') return `<label>Under 18</label><select data-h="${h}"><option${v !== 'Yes' ? ' selected' : ''}>No</option><option${v === 'Yes' ? ' selected' : ''}>Yes</option></select>`;
+    if (kind === 'address' || kind === 'barangay') return `<label>${h}</label><input data-h="${h}" placeholder="${f['Address on File'] === 'Yes' ? 'On file (hidden on phones): type to replace' : 'Not on file'}">`;
+    return `<label>${h}</label><input data-h="${h}" type="${kind === 'date' ? 'date' : 'text'}" ${kind === 'tel' ? 'inputmode="tel"' : ''} value="${esc(v)}">`;
+  };
+  openSheet(`<h2>Update details</h2><p class="name">${esc(p.name)}</p>${FULL_FIELDS.map(field).join('')}
+    <p class="err hidden" id="u-err"></p>
+    <div class="actions"><button id="u-save">Save changes</button><button class="ghost" id="u-x">Cancel</button></div>`);
+  $('u-x').onclick = () => openPerson(id);
+  $('u-save').onclick = () => {
+    const out = {};
+    $('sheet').querySelectorAll('[data-h]').forEach(el => {
+      const h = el.dataset.h; let v = el.value.trim();
+      if ((h === 'Address' || h === 'Barangay') && !v) return;
+      if (String(f[h] == null ? '' : f[h]) !== v) out[h] = v;
+    });
+    if ('Mobile' in out && !normMobile(out['Mobile'])) { $('u-err').textContent = 'Type a valid mobile number (09XXXXXXXXX).'; $('u-err').classList.remove('hidden'); return; }
+    if ('Mobile' in out) out['Mobile'] = normMobile(out['Mobile']);
+    if (!Object.keys(out).length) { toast('Nothing changed.'); openPerson(id); return; }
+    queue.updates.push({ changeId: 'C-' + dev.code + '-' + uid(), id, fields: out }); saveQueue(); rebuild();
+    toast('Saved. It will reach the tracker when there is signal.');
+    openPerson(id);
+  };
+}
+
+// ---------------- Lookup ----------------
+const FILTERS = [['all', 'All'], ['in', 'Timed in'], ['notin', 'Not timed in'], ['notcleared', 'Not cleared'], ['minor', 'Minor'], ['walkin', 'Walk-ins'], ['doctor', 'Doctors'], ['spare', 'Spare cards']];
+let filter = 'all';
+$('chips').innerHTML = FILTERS.map(([k, l]) => `<button data-f="${k}"${k === 'all' ? ' class="on"' : ''}>${l}</button>`).join('');
+$('chips').querySelectorAll('button').forEach(b => b.onclick = () => { filter = b.dataset.f; $('chips').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); drawList(); });
+$('q').oninput = () => drawList();
+function drawList() {
+  const q = $('q').value.trim().toLowerCase();
+  const now = Date.now();
+  const all = Object.values(byId).filter(p => {
+    const spare = p.type === 'Spare Card';
+    if (filter === 'spare') return spare;
+    if (spare) return false;
+    const st = statusOf(p.id, now);
+    if (filter === 'in') return st.tin && !st.out;
+    if (filter === 'notin') return !st.tin;
+    if (filter === 'notcleared') return p.clearance && !/^Cleared/.test(p.clearance);
+    if (filter === 'minor') return p.minor === 'Yes';
+    if (filter === 'walkin') return isWalkin(p);
+    if (filter === 'doctor') return isDoctor(p);
+    return true;
+  }).filter(p => !q || (p.name + ' ' + p.id + ' ' + (p.mobile || '') + ' ' + (p.nickname || '')).toLowerCase().includes(q))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  $('look-count').textContent = all.length + ' shown';
+  $('list').innerHTML = all.slice(0, 150).map(p => {
+    const st = statusOf(p.id, now);
+    const s = p.type === 'Spare Card' ? (holderOf(p.id) ? 'Linked: ' + nameOf(holderOf(p.id)) : 'Not linked')
+      : st.out ? 'Out' : st.tin ? 'In since ' + hhmm(st.tin) : '';
+    return `<div class="item" data-id="${esc(p.id)}"><div class="name">${esc(p.name)}</div>
+      <div class="hint">${esc(p.id)}${p.category ? ' · ' + esc(p.category) : ''}${isWalkin(p) ? ' · Walk-in' : ''}${p.pending ? ' · waiting to sync' : ''}</div>
+      <div>${s ? '<span class="badge' + (st.tin && !st.out ? ' in' : '') + '">' + esc(s) + '</span>' : ''}${p.minor === 'Yes' ? '<span class="badge minor">Minor</span>' : ''}${p.clearance && !/^Cleared/.test(p.clearance) ? '<span class="badge warn">Not cleared</span>' : ''}</div></div>`;
+  }).join('') + (all.length > 150 ? '<div class="item hint">Showing the first 150: type to narrow down.</div>' : '');
+  $('list').querySelectorAll('[data-id]').forEach(el => el.onclick = () => openPerson(el.dataset.id));
+}
+function openPerson(id) {
+  const p = byId[id]; if (!p) return;
+  if (p.type === 'Spare Card') {
+    const h = holderOf(id);
+    openSheet(`<h2>Spare card ${esc(id)}</h2><p>${h ? 'Linked to <b>' + esc(nameOf(h)) + '</b>' : 'Not linked to anyone yet.'}</p>
+      <div class="actions"><button id="pp-x">Close</button></div>`);
+    $('pp-x').onclick = closeSheet; return;
+  }
+  const st = statusOf(id);
+  const status = st.out ? 'Timed out today' : st.tin ? 'Timed in since ' + hhmm(st.tin) : 'Not timed in today';
+  openSheet(`<div class="big">${esc(p.name)}</div>
+    <div class="hint">${esc(p.id)}${p.category ? ' · ' + esc(p.category) : ''}${isWalkin(p) ? ' · Walk-in' : ''}</div>
+    <p>${esc(p.clearance || '')}${p.reason ? ' (' + esc(p.reason) + ')' : ''}<br><b>${esc(status)}</b></p>
+    <div>${p.minor === 'Yes' ? '<span class="badge minor">Minor</span>' : ''}</div>
+    <div id="pp-sens"></div>
+    <div class="actions">
+      <button id="pp-in">Manual Time In</button><button id="pp-out">Manual Time Out</button>
+      <button class="ghost" id="pp-show">Show sensitive details</button>
+      ${isWalkin(p) ? '<button class="ghost" id="pp-upd">Update details</button>' : ''}
+      <button class="ghost" id="pp-x">Close</button></div>`);
+  $('pp-x').onclick = closeSheet;
+  $('pp-show').onclick = () => {
+    if (!confirm('Sensitive details (health and emergency contact) will be shown. Do not show or project this screen to others. Continue?')) return;
+    const tel = (n) => n ? `<a href="tel:${esc(n)}">${esc(n)}</a>` : '—';
+    $('pp-sens').innerHTML = `<div class="sens"><b>Allergies:</b> ${esc(p.allergies || '—')}<br><b>Conditions:</b> ${esc(p.conditions || '—')}<br>
+      <b>Disabilities:</b> ${esc(p.disabilities || '—')}<br><b>Medication:</b> ${esc(p.medication || '—')}<br>
+      <b>Emergency contact:</b> ${esc(p.emergencyName || '—')}${p.emergencyRelationship ? ' (' + esc(p.emergencyRelationship) + ')' : ''} · ${tel(p.emergencyPhone)}<br>
+      <b>Mobile:</b> ${tel(p.mobile)}</div>`;
+    $('pp-show').classList.add('hidden');
+  };
+  const manual = (action) => {
+    if (!confirm('Record a manual Time ' + action + ' for ' + p.name + ' now (' + hhmm(Date.now()) + ')?')) return;
+    record(id, id, Date.now(), action, ''); feedback('ok'); toast('Manual Time ' + action + ' saved for ' + p.name + '.'); openPerson(id);
+  };
+  $('pp-in').onclick = () => manual('In');
+  $('pp-out').onclick = () => manual('Out');
+  if ($('pp-upd')) $('pp-upd').onclick = () => updateForm(id);
+}
+
+// ---------------- Google sign-in ----------------
+let gisReady = null;
+function loadGIS() {
+  if (gisReady) return gisReady;
+  gisReady = new Promise((res, rej) => {
+    if (window.google && google.accounts && google.accounts.id) return res();
+    const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+    s.onload = () => res(); s.onerror = () => { gisReady = null; rej(new Error('Google sign-in needs signal.')); };
+    document.head.appendChild(s);
+  }).then(() => {
+    google.accounts.id.initialize({ client_id: CONFIG.CLIENT_ID, callback: onCredential, auto_select: true,
+      cancel_on_tap_outside: false, use_fedcm_for_prompt: true, itp_support: true });
+  });
+  return gisReady;
+}
+function onCredential(resp) {
+  try {
+    const part = resp.credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const p = JSON.parse(decodeURIComponent(escape(atob(part + '==='.slice((part.length + 3) % 4)))));
+    auth = { token: resp.credential, exp: p.exp, email: String(p.email || '').toLowerCase() };
+    store.set('auth', auth);
+    closeSheet();
+    syncNow(true);
+  } catch (e) { toast('Sign-in failed. Try again.'); }
+}
+const tokenOk = () => auth && auth.token && auth.exp * 1000 - 60000 > Date.now();
+async function showSignInButton(el) {
+  try { await loadGIS(); google.accounts.id.renderButton(el, { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill' }); }
+  catch (e) { el.innerHTML = '<p class="err">Google sign-in needs signal. Connect, then reopen the app.</p>'; }
+}
+async function askSignIn() {
+  openSheet(`<h2>Sign in to sync</h2><p class="hint">Your sign-in expires after about an hour. Sign in again to send the saved scans.</p>
+    <div id="gbtn2" style="display:flex;justify-content:center;margin:12px 0"></div><div class="actions"><button class="ghost" id="si-x">Later</button></div>`);
+  $('si-x').onclick = closeSheet;
+  showSignInButton($('gbtn2'));
+  try { await loadGIS(); google.accounts.id.prompt(); } catch (e) { /* button is enough */ }
+}
+
+// ---------------- Talking to the tracker ----------------
+async function call(action, payload) {
+  const r = await fetch(CONFIG.WEB_APP, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ idToken: auth && auth.token, action, data: payload }) });
+  const j = await r.json();
+  if (!j.ok) { const e = new Error(j.error || 'The tracker refused the request.'); e.code = j.code; throw e; }
+  return j.data;
+}
+let syncing = false, syncTimer = 0, lastError = '';
+function soonSync() { clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(false), 2500); }
+async function syncNow(manual) {
+  if (syncing) return;
+  if (!navigator.onLine) { if (manual) toast('No signal: everything stays saved on this phone.'); render(); return; }
+  if (!tokenOk()) {
+    try { await loadGIS(); google.accounts.id.prompt(); } catch (e) { /* offline */ }
+    if (manual || !data) { if (data) askSignIn(); }
+    render(); return;
+  }
+  syncing = true; lastError = ''; render();
+  try {
+    for (let round = 0; round < 4 && pending(); round++) await uploadOnce();
+    const res = await call('sync', { rev: data && data.rev, device: devName() });
+    if (res.same) { data.syncedAt = Date.now(); data.officer = auth.email; }
+    else { data = Object.assign(res, { syncedAt: Date.now(), officer: auth.email }); }
+    store.set('data', data);
+    links = links.filter(l => new Date(l.start).getTime() > Date.now() - 3 * 86400000); store.set('links', links);
+    rebuild();
+    if (!$('screen-gate').classList.contains('hidden')) {        // first sign-in: open the app
+      showApp();
+      if (store.get('guideDay', '') !== ymd(Date.now())) guide();
+    }
+    if (manual) toast('Synced.');
+  } catch (e) {
+    if (e.code === 'NOT_OFFICER') { wipe('removed'); return; }
+    if (e.code === 'SIGN_IN') { auth = null; store.del('auth'); lastError = 'Sign in again to sync.'; }
+    else lastError = e.message || 'Sync failed. It will try again.';
+  } finally { syncing = false; render(); }
+}
+async function uploadOnce() {
+  const take = { walkins: queue.walkins.slice(0, 100), updates: queue.updates.slice(0, 100), links: queue.links.slice(0, 100), scans: queue.scans.slice(0, 300) };
+  const res = await call('upload', Object.assign({ device: devName() }, take));
+  const drop = (kind, label) => {
+    (res[kind] || []).forEach((r, i) => {
+      const item = take[kind][i];
+      if (!r.ok) problems.unshift({ when: new Date().toISOString(), what: label(item), error: r.error });
+    });
+    const sent = {}; take[kind].forEach(x => sent[JSON.stringify(x)] = true);
+    queue[kind] = queue[kind].filter(x => !sent[JSON.stringify(x)]);
+  };
+  drop('walkins', w => 'Walk-in ' + w.fields['Family Name'] + ', ' + w.fields['First Name']);
+  drop('updates', u => 'Update for ' + nameOf(u.id));
+  drop('links', l => 'Link ' + l.card + ' to ' + nameOf(l.holder));
+  const sentScans = {}; take.scans.forEach(s => sentScans[s.scanId] = true);
+  queue.scans = queue.scans.filter(s => !sentScans[s.scanId]);
+  hist.forEach(h => { if (sentScans[h.scanId]) h.sent = true; });
+  store.set('hist', hist);
+  problems = problems.slice(0, 30); store.set('problems', problems);
+  saveQueue();
+}
+
+// ---------------- Erase (live wipe, end of duty, by hand) ----------------
+function wipe(reason) {
+  stopCam();
+  ['auth', 'data', 'queue', 'hist', 'links', 'problems', 'seq'].forEach(store.del);
+  auth = null; data = null; queue = { walkins: [], updates: [], links: [], scans: [] }; hist = []; links = []; problems = []; byId = {};
+  closeSheet();
+  showGate(reason === 'removed' ? 'Access removed' : reason === 'ended' ? 'Tour of Duty is over' : 'Erased',
+    reason === 'removed' ? 'Your email is no longer on the approved Officers list, so this phone\'s copy of the roster was erased.'
+      : reason === 'ended' ? 'The last duty day has passed, so this phone\'s copy of the roster was erased.'
+        : 'This phone\'s copy was erased. Sign in again with signal to use the scanner.');
+}
+
+// ---------------- Screens ----------------
+function showGate(title, text) {
+  $('app').classList.add('hidden'); $('nav').classList.add('hidden'); $('screen-gate').classList.remove('hidden');
+  $('gate-title').textContent = title; $('gate-text').textContent = text;
+  if (navigator.onLine) showSignInButton($('gbtn')); else $('gbtn').innerHTML = '<p class="err">No signal. Connect to the internet to sign in.</p>';
+  render();
+}
+function showApp() {
+  $('screen-gate').classList.add('hidden'); $('app').classList.remove('hidden'); $('nav').classList.remove('hidden');
+  render();
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  ['scan', 'look', 'sync'].forEach(t => $('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab));
+  if (b.dataset.tab !== 'scan') stopCam();
+  if (b.dataset.tab === 'look') drawList();
+  render();
+});
+function renderCounts() {
+  const n = pending();
+  $('nav-count').textContent = n; $('nav-count').classList.toggle('hidden', !n);
+}
+let updateWorker = null;
+function render() {
+  renderCounts();
+  $('net').classList.toggle('on', navigator.onLine);
+  $('who').textContent = auth && auth.email ? auth.email.split('@')[0] : '';
+  const b = [];
+  if (updateWorker) b.push('<div class="update">A new version of the scanner is ready.<button class="ghost" id="bn-upd">Tap to update</button></div>');
+  if (data && data.syncedAt && Date.now() - data.syncedAt > STALE_MS) b.push('<div class="stale">Roster last updated ' + ago(data.syncedAt) + '. Get signal and sync before duty.</div>');
+  if (data && !tokenOk() && pending() && navigator.onLine) b.push('<div class="info">' + pending() + ' waiting: sign in to send them.<button class="ghost" id="bn-si">Sign in</button></div>');
+  if (syncing) b.push('<div class="info">Syncing…</div>');
+  $('banners').innerHTML = b.join('');
+  if ($('bn-upd')) $('bn-upd').onclick = () => { updateWorker.postMessage('skip'); };
+  if ($('bn-si')) $('bn-si').onclick = askSignIn;
+  // Sync tab
+  const n = pending();
+  $('sync-waiting').textContent = n ? n + ' item(s) waiting to send' : 'Everything is sent';
+  $('sync-last').innerHTML = (data && data.syncedAt ? 'Roster updated ' + ago(data.syncedAt) + ' · ' : '') +
+    (data ? ((data.roster || []).length + ' people on this phone') : '') + '<br>' +
+    'Waiting: ' + queue.scans.length + ' scan(s), ' + queue.walkins.length + ' walk-in(s), ' + queue.updates.length + ' update(s), ' + queue.links.length + ' card link(s)';
+  $('sync-err').textContent = lastError; $('sync-err').classList.toggle('hidden', !lastError);
+  $('gate-err').textContent = lastError; $('gate-err').classList.toggle('hidden', !lastError);
+  $('btn-sync').disabled = syncing;
+  $('problems').classList.toggle('hidden', !problems.length);
+  $('problems').innerHTML = problems.length ? '<div class="name">Not accepted by the tracker</div>' + problems.map(p => `<div class="hint" style="margin-top:6px">• ${esc(p.what)}: ${esc(p.error)}</div>`).join('')
+    + '<div class="row" style="margin-top:8px"><button class="ghost" id="pr-clear">Clear this list</button></div>' : '';
+  if ($('pr-clear')) $('pr-clear').onclick = () => { problems = []; store.set('problems', problems); render(); };
+  $('about').textContent = 'Scanner v' + APP_VERSION + ' · ' + (auth && auth.email ? 'Signed in as ' + auth.email : 'Not signed in') + ' · Phone code ' + dev.code;
+}
+
+// ---------------- Guide (first open of each day, and from Sync) ----------------
+function guide() {
+  openSheet(`<h2>How the scanner works</h2>
+    <p><b>Scan</b>: tap Start scanning and point at the QR code. First scan of the day = Time In. A scan 30 minutes or more later asks before Time Out.
+    Scans 5 to 30 minutes after Time In are not recorded.</p>
+    <p><b>Spare cards</b>: scanning one asks who is using it (a volunteer, a doctor or a new walk-in). New walk-ins need a mobile number and both consent ticks.</p>
+    <p><b>Lookup</b>: find anyone, see their details, record a manual Time In or Time Out, and update a walk-in's details.</p>
+    <p><b>No signal?</b> Keep scanning. Everything is saved on this phone and sent when there is signal. Open the app with signal the day before duty.</p>
+    <h2 style="margin-top:14px">What the buzzes mean</h2>${LEGEND}
+    <div class="actions"><button id="gd-ok">Got it</button></div>`);
+  $('gd-ok').onclick = closeSheet;
+  store.set('guideDay', ymd(Date.now()));
+}
+$('btn-guide').onclick = guide;
+$('btn-sync').onclick = () => syncNow(true);
+$('btn-signout').onclick = () => { if (!confirm('Sign out? Saved scans stay on this phone and are sent after you sign in again.')) return; auth = null; store.del('auth'); try { google.accounts.id.disableAutoSelect(); } catch (e) { /* not loaded */ } render(); };
+$('btn-erase').onclick = () => {
+  const n = pending();
+  if (!confirm((n ? n + ' item(s) have not been sent yet and will be lost. ' : '') + 'Erase this phone\'s copy of the roster and sign out?')) return;
+  wipe('manual');
+};
+$('devname').value = dev.name;
+$('devname').onchange = () => { dev.name = $('devname').value.trim(); store.set('dev', dev); render(); };
+$('opt-buzz').checked = !!opts.buzz; $('opt-sound').checked = !!opts.sound;
+$('opt-buzz').onchange = () => { opts.buzz = $('opt-buzz').checked; store.set('opts', opts); };
+$('opt-sound').onchange = () => { opts.sound = $('opt-sound').checked; store.set('opts', opts); };
+window.addEventListener('online', () => { render(); syncNow(false); });
+window.addEventListener('offline', render);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(false); else stopCam(); });
+setInterval(() => { if (!document.hidden) syncNow(false); }, 3 * 60000);
+setInterval(render, 60000);
+
+// ---------------- Offline file and updates ----------------
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    reg.update();
+    const watch = (w) => w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) { updateWorker = w; render(); } });
+    if (reg.waiting && navigator.serviceWorker.controller) { updateWorker = reg.waiting; render(); }
+    reg.addEventListener('updatefound', () => watch(reg.installing));
+  }).catch(() => { /* works online without it */ });
+  let reloaded = false;   // reload only after "Tap to update" (not when the offline file is first installed)
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (updateWorker && !reloaded) { reloaded = true; location.reload(); } });
+}
+
+// ---------------- Start ----------------
+(function start() {
+  if (data && data.lastDutyDay && ymd(Date.now()) > data.lastDutyDay) { wipe('ended'); return; }
+  rebuild();
+  if (data && data.officer) {
+    showApp();
+    if (store.get('guideDay', '') !== ymd(Date.now())) guide();
+    syncNow(false);
+  } else {
+    showGate('Sign in', 'Officers only. Sign in once with signal; after that the scanner works with no signal.');
+    if (auth && tokenOk() && navigator.onLine) syncNow(true);
+  }
+})();
+</script>
+</body>
+</html>
