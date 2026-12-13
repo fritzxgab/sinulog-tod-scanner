@@ -3,13 +3,15 @@
  * Keeps a copy of the scanner's own files on the phone so it opens with no signal, even after a restart.
  * Never stores roster data or scans (those live in the page's own storage) and never touches the tracker's address.
  *
- * WHEN YOU CHANGE ANY SCANNER FILE: raise VERSION below (for example to scanner-1.1), then upload. Phones show
+ * WHEN YOU CHANGE ANY SCANNER FILE: raise the number in VERSION below (for example to 1.3), then upload. Phones show
  * "A new version of the scanner is ready" the next time they open the app with signal.
  *
+ *  scanner-1.2  13 Dec 2026  Works in the test folder too, with its own saved copy.
  *  scanner-1.1  13 Dec 2026  Pause after each scan; SLSCI Sinulog ToD title; logo and uniform colours (logo.png added).
  *  scanner-1.0  13 Dec 2026  First version.
  */
-const VERSION = 'scanner-1.1';
+const PREFIX = /\/test\//.test(self.location.pathname) ? 'test-scanner-' : 'scanner-';   // the test folder keeps its own copy
+const VERSION = PREFIX + '1.2';
 const FILES = ['./', 'index.html', 'privacy.html', 'jsQR.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'logo.png'];
 
 self.addEventListener('install', (e) => {
@@ -18,7 +20,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+    .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== VERSION).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 

@@ -13,12 +13,17 @@
 <title>SLSCI Sinulog ToD</title>
 <!--
   Sinulog Tour of Duty Scanner (Surf Life Saving Cebu)
-  The officers' phone page: Google sign-in, offline roster, QR scanning, Lookup, walk-ins and spare cards.
+  The officers' phone page: Google sign-in, offline roster, QR scanning, Lookup, walk-ins and Spare IDs.
   Works with no signal: everything is saved on the phone and sent to the tracker when there is signal.
 
-  HANDOVER: when the tracker moves to another Google account, change only the two lines in CONFIG below
-  (the new web app address and the new Google Client ID), then upload this file to GitHub again.
+  HANDOVER: when the tracker moves to another Google account, change only CONFIG below (the new web app address,
+  the test web app address and the new Google Client ID), then upload this file to GitHub again.
+  TEST COPY: open the same address with ?test at the end (https://fritzxgab.github.io/sinulog-tod-scanner/?test) for
+  test mode: amber TEST banner, its own storage on the phone, and the test tracker's address WEB_APP_TEST.
 
+  v1.2  13 Dec 2026  "Spare card" is now "Spare ID". Stays signed in until the day after the last duty day (the
+                     tracker's pass). Every "Show sensitive details" is logged in the tracker (Sensitive Views). Test mode
+                     when the address ends in ?test.
   v1.1  13 Dec 2026  The camera pauses after each scan until Scan next is tapped. Title "SLSCI Sinulog ToD" plus the
                      Duty Year; SLSCI logo and uniform colours (navy with the yellow-orange-red stripe). Title from the
                      tracker's Settings (no yearly edit needed).
@@ -172,24 +177,30 @@
 'use strict';
 // ---------------- CONFIG (change only these two lines at handover) ----------------
 const CONFIG = {
+  WEB_APP_TEST: '',   // the TEST tracker's web app address (filled in after the test copy is deployed)
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '1.1';
+const APP_VERSION = '1.2';
+const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);   // test mode: open the address with ?test
+const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
+const PREFIX = TEST ? 'todtest.' : 'tod.';                         // test and real copies never share storage
 const TZ = 'Asia/Manila';
 const REPEAT_MS = 5 * 60000, MID_MS = 30 * 60000, STALE_MS = 24 * 3600000;
 
 // ---------------- Storage (everything stays on this phone) ----------------
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('tod.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem('tod.' + k, JSON.stringify(v)); } catch (e) { toast('Phone storage is full: sync now.'); } },
-  del(k) { localStorage.removeItem('tod.' + k); }
+  get(k, d) { try { const v = localStorage.getItem(PREFIX + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(PREFIX + k, JSON.stringify(v)); } catch (e) { toast('Phone storage is full: sync now.'); } },
+  del(k) { localStorage.removeItem(PREFIX + k); }
 };
-let auth = store.get('auth', null);        // { token, exp, email }
+let auth = store.get('auth', null);        // { token, exp, email } from Google (lasts about an hour)
+let session = store.get('session', null);  // { token, exp } the tracker's pass (until the day after the last duty day)
 let data = store.get('data', null);        // last copy from the tracker
-let queue = store.get('queue', { walkins: [], updates: [], links: [], scans: [] });
+let queue = store.get('queue', { walkins: [], updates: [], links: [], views: [], scans: [] });
+queue.views = queue.views || [];
 let hist = store.get('hist', []);          // scans made on this phone (last 3 days)
-let links = store.get('links', []);        // spare card links made on this phone
+let links = store.get('links', []);        // Spare ID links made on this phone
 let problems = store.get('problems', []);
 let opts = store.get('opts', { buzz: true, sound: true });
 let dev = store.get('dev', null);
@@ -206,7 +217,8 @@ const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 
 const devName = () => (dev.name || ((auth && auth.email ? auth.email.split('@')[0] : 'Phone') + ' phone')) + ' (' + dev.code + ')';
 const normMobile = (v) => { let d = String(v || '').replace(/\D/g, ''); if (/^639\d{9}$/.test(d)) d = '0' + d.slice(2); else if (/^9\d{9}$/.test(d)) d = '0' + d; return /^09\d{9}$/.test(d) ? d : ''; };
 const isSpare = (id) => /SLV\*\d+$/.test(String(id || '').toUpperCase());
-const pending = () => queue.walkins.length + queue.updates.length + queue.links.length + queue.scans.length;
+const pending = () => queue.walkins.length + queue.updates.length + queue.links.length + queue.scans.length + queue.views.length;
+const isSpareType = (p) => p && (p.type === 'Spare ID' || p.type === 'Spare Card');
 let toastTimer;
 function toast(msg) {
   let t = $('toast');
@@ -234,7 +246,7 @@ const LEGEND = `<table class="legend">
   <tr><td><b>1 short</b></td><td>OK: recorded</td></tr>
   <tr><td><b>2 short</b></td><td>Repeat scan within 5 minutes (counted once)</td></tr>
   <tr><td><b>1 long</b></td><td>Warning: read the screen (not cleared, unknown ID, minor, ignored scan)</td></tr>
-  <tr><td><b>3 short</b></td><td>Spare card: link it to a person</td></tr></table>
+  <tr><td><b>3 short</b></td><td>Spare ID: link it to a person</td></tr></table>
   <p class="hint">iPhones don't vibrate from web pages; they beep instead. Turn beeps and vibration on or off in Sync.</p>`;
 
 // ---------------- Roster on this phone ----------------
@@ -266,7 +278,7 @@ const isDoctor = (p) => p && (p.category === 'Doctor' || p.type === 'Walk-in Doc
 const nameOf = (id) => (byId[id] && byId[id].name) || (/^@TEST-(\d+)$/.test(id) ? 'TEST volunteer ' + (+id.match(/(\d+)$/)[1]) : id);
 const syncedAt = () => (data && data.syncedAt) || 0;
 
-/** Who holds a spare card now: a link made on this phone since the last sync, else the tracker's copy. */
+/** Who holds a Spare ID now: a link made on this phone since the last sync, else the tracker's copy. */
 function holderOf(card) {
   const mine = links.filter(l => l.card === card && new Date(l.start).getTime() > syncedAt() - 60000)
     .sort((a, b) => new Date(a.start) - new Date(b.start)).pop();
@@ -340,7 +352,7 @@ function handleScan(id, t) {
     const h = holderOf(id);
     if (!h) { feedback('spare'); linkFlow(id, t); return; }
     feedback('spare');
-    openSheet(`<h2>Spare card ${esc(id)}</h2><p>Linked to <b class="name">${esc(nameOf(h))}</b>.</p>
+    openSheet(`<h2>Spare ID ${esc(id)}</h2><p>Linked to <b class="name">${esc(nameOf(h))}</b>.</p>
       <div class="actions"><button id="sp-yes">Yes, it's ${esc(nameOf(h))}</button><button class="ghost" id="sp-other">Someone else</button>
       <button class="ghost" id="sp-cancel">Cancel</button></div>`);
     $('sp-yes').onclick = () => { closeSheet(); decide(id, h, t, ''); };
@@ -452,9 +464,9 @@ function feedbackUnlock() { try { audio = audio || new (window.AudioContext || w
 function openSheet(html) { $('sheet').innerHTML = html; $('modal').classList.remove('hidden'); busy = true; }
 function closeSheet() { $('modal').classList.add('hidden'); $('sheet').innerHTML = ''; busy = false; }
 
-// ---------------- Spare cards: link to a person ----------------
+// ---------------- Spare IDs: link to a person ----------------
 function linkFlow(card, t) {
-  openSheet(`<h2>Who is using spare card ${esc(card)}?</h2>
+  openSheet(`<h2>Who is using Spare ID ${esc(card)}?</h2>
     <div class="actions"><button id="lk-vol">Volunteer</button><button id="lk-doc">Doctor</button><button class="ghost" id="lk-x">Cancel</button></div>`);
   $('lk-vol').onclick = () => pickPerson(card, t, false);
   $('lk-doc').onclick = () => pickPerson(card, t, true);
@@ -467,7 +479,7 @@ function pickPerson(card, t, doctors) {
     <div class="actions"><button class="amber" id="pk-new">+ New walk-in ${doctors ? 'doctor' : 'volunteer'}</button><button class="ghost" id="pk-x">Cancel</button></div>`);
   const draw = () => {
     const q = $('pk-q').value.trim().toLowerCase();
-    const list = Object.values(byId).filter(p => !isSpare(p.id) && p.type !== 'Spare Card' && (doctors ? isDoctor(p) : !isDoctor(p)))
+    const list = Object.values(byId).filter(p => !isSpare(p.id) && !isSpareType(p) && (doctors ? isDoctor(p) : !isDoctor(p)))
       .filter(p => !q || (p.name + ' ' + p.id + ' ' + (p.mobile || '')).toLowerCase().includes(q))
       .sort((a, b) => a.name.localeCompare(b.name)).slice(0, 60);
     $('pk-list').innerHTML = list.length ? list.map(p => `<div class="item" data-id="${esc(p.id)}"><div class="name">${esc(p.name)}</div>
@@ -591,7 +603,7 @@ function updateForm(id) {
 }
 
 // ---------------- Lookup ----------------
-const FILTERS = [['all', 'All'], ['in', 'Timed in'], ['notin', 'Not timed in'], ['notcleared', 'Not cleared'], ['minor', 'Minor'], ['walkin', 'Walk-ins'], ['doctor', 'Doctors'], ['spare', 'Spare cards']];
+const FILTERS = [['all', 'All'], ['in', 'Timed in'], ['notin', 'Not timed in'], ['notcleared', 'Not cleared'], ['minor', 'Minor'], ['walkin', 'Walk-ins'], ['doctor', 'Doctors'], ['spare', 'Spare IDs']];
 let filter = 'all';
 $('chips').innerHTML = FILTERS.map(([k, l]) => `<button data-f="${k}"${k === 'all' ? ' class="on"' : ''}>${l}</button>`).join('');
 $('chips').querySelectorAll('button').forEach(b => b.onclick = () => { filter = b.dataset.f; $('chips').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); drawList(); });
@@ -600,7 +612,7 @@ function drawList() {
   const q = $('q').value.trim().toLowerCase();
   const now = Date.now();
   const all = Object.values(byId).filter(p => {
-    const spare = p.type === 'Spare Card';
+    const spare = isSpareType(p);
     if (filter === 'spare') return spare;
     if (spare) return false;
     const st = statusOf(p.id, now);
@@ -616,7 +628,7 @@ function drawList() {
   $('look-count').textContent = all.length + ' shown';
   $('list').innerHTML = all.slice(0, 150).map(p => {
     const st = statusOf(p.id, now);
-    const s = p.type === 'Spare Card' ? (holderOf(p.id) ? 'Linked: ' + nameOf(holderOf(p.id)) : 'Not linked')
+    const s = isSpareType(p) ? (holderOf(p.id) ? 'Linked: ' + nameOf(holderOf(p.id)) : 'Not linked')
       : st.out ? 'Out' : st.tin ? 'In since ' + hhmm(st.tin) : '';
     return `<div class="item" data-id="${esc(p.id)}"><div class="name">${esc(p.name)}</div>
       <div class="hint">${esc(p.id)}${p.category ? ' · ' + esc(p.category) : ''}${isWalkin(p) ? ' · Walk-in' : ''}${p.pending ? ' · waiting to sync' : ''}</div>
@@ -626,9 +638,9 @@ function drawList() {
 }
 function openPerson(id) {
   const p = byId[id]; if (!p) return;
-  if (p.type === 'Spare Card') {
+  if (isSpareType(p)) {
     const h = holderOf(id);
-    openSheet(`<h2>Spare card ${esc(id)}</h2><p>${h ? 'Linked to <b>' + esc(nameOf(h)) + '</b>' : 'Not linked to anyone yet.'}</p>
+    openSheet(`<h2>Spare ID ${esc(id)}</h2><p>${h ? 'Linked to <b>' + esc(nameOf(h)) + '</b>' : 'Not linked to anyone yet.'}</p>
       <div class="actions"><button id="pp-x">Close</button></div>`);
     $('pp-x').onclick = closeSheet; return;
   }
@@ -646,7 +658,8 @@ function openPerson(id) {
       <button class="ghost" id="pp-x">Close</button></div>`);
   $('pp-x').onclick = closeSheet;
   $('pp-show').onclick = () => {
-    if (!confirm('Sensitive details (health and emergency contact) will be shown. Do not show or project this screen to others. Continue?')) return;
+    if (!confirm('Sensitive details (health and emergency contact) will be shown, and this view is recorded in the tracker. Do not show or project this screen to others. Continue?')) return;
+    queue.views.push({ viewId: 'V-' + dev.code + '-' + uid(), id, time: new Date().toISOString() }); saveQueue(); soonSync();
     const tel = (n) => n ? `<a href="tel:${esc(n)}">${esc(n)}</a>` : '—';
     $('pp-sens').innerHTML = `<div class="sens"><b>Allergies:</b> ${esc(p.allergies || '—')}<br><b>Conditions:</b> ${esc(p.conditions || '—')}<br>
       <b>Disabilities:</b> ${esc(p.disabilities || '—')}<br><b>Medication:</b> ${esc(p.medication || '—')}<br>
@@ -688,13 +701,15 @@ function onCredential(resp) {
     syncNow(true);
   } catch (e) { toast('Sign-in failed. Try again.'); }
 }
-const tokenOk = () => auth && auth.token && auth.exp * 1000 - 60000 > Date.now();
+const googleOk = () => auth && auth.token && auth.exp * 1000 - 60000 > Date.now();
+const sessionOk = () => session && session.token && session.exp - 60000 > Date.now();
+const tokenOk = () => googleOk() || sessionOk();
 async function showSignInButton(el) {
   try { await loadGIS(); google.accounts.id.renderButton(el, { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill' }); }
   catch (e) { el.innerHTML = '<p class="err">Google sign-in needs signal. Connect, then reopen the app.</p>'; }
 }
 async function askSignIn() {
-  openSheet(`<h2>Sign in to sync</h2><p class="hint">Your sign-in expires after about an hour. Sign in again to send the saved scans.</p>
+  openSheet(`<h2>Sign in to sync</h2><p class="hint">Your sign-in has ended. Sign in again to send the saved scans.</p>
     <div id="gbtn2" style="display:flex;justify-content:center;margin:12px 0"></div><div class="actions"><button class="ghost" id="si-x">Later</button></div>`);
   $('si-x').onclick = closeSheet;
   showSignInButton($('gbtn2'));
@@ -703,10 +718,13 @@ async function askSignIn() {
 
 // ---------------- Talking to the tracker ----------------
 async function call(action, payload) {
-  const r = await fetch(CONFIG.WEB_APP, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ idToken: auth && auth.token, action, data: payload }) });
+  if (!API_URL) throw new Error('The test tracker\'s address is not set yet (CONFIG.WEB_APP_TEST).');
+  const cred = googleOk() ? { idToken: auth.token } : { session: session && session.token };
+  const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(Object.assign(cred, { action, data: payload })) });
   const j = await r.json();
   if (!j.ok) { const e = new Error(j.error || 'The tracker refused the request.'); e.code = j.code; throw e; }
+  if (j.data && j.data.session) { session = j.data.session; store.set('session', session); delete j.data.session; }
   return j.data;
 }
 let syncing = false, syncTimer = 0, lastError = '';
@@ -723,8 +741,9 @@ async function syncNow(manual) {
   try {
     for (let round = 0; round < 4 && pending(); round++) await uploadOnce();
     const res = await call('sync', { rev: data && data.rev, device: devName() });
-    if (res.same) { data.syncedAt = Date.now(); data.officer = auth.email; }
-    else { data = Object.assign(res, { syncedAt: Date.now(), officer: auth.email }); }
+    const who = (auth && auth.email) || (data && data.officer) || '';
+    if (res.same) { data.syncedAt = Date.now(); data.officer = who; }
+    else { data = Object.assign(res, { syncedAt: Date.now(), officer: who }); }
     store.set('data', data);
     links = links.filter(l => new Date(l.start).getTime() > Date.now() - 3 * 86400000); store.set('links', links);
     rebuild();
@@ -735,12 +754,13 @@ async function syncNow(manual) {
     if (manual) toast('Synced.');
   } catch (e) {
     if (e.code === 'NOT_OFFICER') { wipe('removed'); return; }
-    if (e.code === 'SIGN_IN') { auth = null; store.del('auth'); lastError = 'Sign in again to sync.'; }
+    if (e.code === 'SIGN_IN') { auth = null; session = null; store.del('auth'); store.del('session'); lastError = 'Sign in again to sync.'; }
     else lastError = e.message || 'Sync failed. It will try again.';
   } finally { syncing = false; render(); }
 }
 async function uploadOnce() {
-  const take = { walkins: queue.walkins.slice(0, 100), updates: queue.updates.slice(0, 100), links: queue.links.slice(0, 100), scans: queue.scans.slice(0, 300) };
+  const take = { walkins: queue.walkins.slice(0, 100), updates: queue.updates.slice(0, 100), links: queue.links.slice(0, 100),
+                 views: queue.views.slice(0, 300), scans: queue.scans.slice(0, 300) };
   const res = await call('upload', Object.assign({ device: devName() }, take));
   const drop = (kind, label) => {
     (res[kind] || []).forEach((r, i) => {
@@ -753,6 +773,8 @@ async function uploadOnce() {
   drop('walkins', w => 'Walk-in ' + w.fields['Family Name'] + ', ' + w.fields['First Name']);
   drop('updates', u => 'Update for ' + nameOf(u.id));
   drop('links', l => 'Link ' + l.card + ' to ' + nameOf(l.holder));
+  const sentViews = {}; take.views.forEach(v => sentViews[v.viewId] = true);
+  queue.views = queue.views.filter(v => !sentViews[v.viewId]);
   const sentScans = {}; take.scans.forEach(s => sentScans[s.scanId] = true);
   queue.scans = queue.scans.filter(s => !sentScans[s.scanId]);
   hist.forEach(h => { if (sentScans[h.scanId]) h.sent = true; });
@@ -764,8 +786,8 @@ async function uploadOnce() {
 // ---------------- Erase (live wipe, end of duty, by hand) ----------------
 function wipe(reason) {
   stopCam();
-  ['auth', 'data', 'queue', 'hist', 'links', 'problems', 'seq'].forEach(store.del);
-  auth = null; data = null; queue = { walkins: [], updates: [], links: [], scans: [] }; hist = []; links = []; problems = []; byId = {};
+  ['auth', 'session', 'data', 'queue', 'hist', 'links', 'problems', 'seq'].forEach(store.del);
+  auth = null; session = null; data = null; queue = { walkins: [], updates: [], links: [], views: [], scans: [] }; hist = []; links = []; problems = []; byId = {};
   closeSheet();
   showGate(reason === 'removed' ? 'Access removed' : reason === 'ended' ? 'Tour of Duty is over' : 'Erased',
     reason === 'removed' ? 'Your email is no longer on the approved Officers list, so this phone\'s copy of the roster was erased.'
@@ -798,11 +820,12 @@ function renderCounts() {
 let updateWorker = null;
 function render() {
   renderCounts();
-  const t = 'SLSCI Sinulog ToD' + (data && data.dutyYear ? ' ' + data.dutyYear : '');
+  const t = (TEST ? 'TEST · ' : '') + 'SLSCI Sinulog ToD' + (data && data.dutyYear ? ' ' + data.dutyYear : '');
   $('title').textContent = t; document.title = t;
   $('net').classList.toggle('on', navigator.onLine);
   $('who').textContent = auth && auth.email ? auth.email.split('@')[0] : '';
   const b = [];
+  if (TEST) b.push('<div class="info" style="font-weight:700">TEST COPY: scans here go to the test tracker only.</div>');
   if (updateWorker) b.push('<div class="update">A new version of the scanner is ready.<button class="ghost" id="bn-upd">Tap to update</button></div>');
   if (data && data.syncedAt && Date.now() - data.syncedAt > STALE_MS) b.push('<div class="stale">Roster last updated ' + ago(data.syncedAt) + '. Get signal and sync before duty.</div>');
   if (data && !tokenOk() && pending() && navigator.onLine) b.push('<div class="info">' + pending() + ' waiting: sign in to send them.<button class="ghost" id="bn-si">Sign in</button></div>');
@@ -815,7 +838,8 @@ function render() {
   $('sync-waiting').textContent = n ? n + ' item(s) waiting to send' : 'Everything is sent';
   $('sync-last').innerHTML = (data && data.syncedAt ? 'Roster updated ' + ago(data.syncedAt) + ' · ' : '') +
     (data ? ((data.roster || []).length + ' people on this phone') : '') + '<br>' +
-    'Waiting: ' + queue.scans.length + ' scan(s), ' + queue.walkins.length + ' walk-in(s), ' + queue.updates.length + ' update(s), ' + queue.links.length + ' card link(s)';
+    'Waiting: ' + queue.scans.length + ' scan(s), ' + queue.walkins.length + ' walk-in(s), ' + queue.updates.length + ' update(s), ' + queue.links.length + ' Spare ID link(s), ' + queue.views.length + ' view record(s)' +
+    (sessionOk() ? '<br>Signed in until ' + new Date(session.exp).toLocaleDateString('en-PH', { timeZone: TZ, day: 'numeric', month: 'short', year: 'numeric' }) : '');
   $('sync-err').textContent = lastError; $('sync-err').classList.toggle('hidden', !lastError);
   $('gate-err').textContent = lastError; $('gate-err').classList.toggle('hidden', !lastError);
   $('btn-sync').disabled = syncing;
@@ -831,7 +855,7 @@ function guide() {
   openSheet(`<h2>How the scanner works</h2>
     <p><b>Scan</b>: tap Start scanning and point at the QR code. First scan of the day = Time In. A scan 30 minutes or more later asks before Time Out.
     Scans 5 to 30 minutes after Time In are not recorded.</p>
-    <p><b>Spare cards</b>: scanning one asks who is using it (a volunteer, a doctor or a new walk-in). New walk-ins need a mobile number and both consent ticks.</p>
+    <p><b>Spare IDs</b>: scanning one asks who is using it (a volunteer, a doctor or a new walk-in). New walk-ins need a mobile number and both consent ticks.</p>
     <p><b>Lookup</b>: find anyone, see their details, record a manual Time In or Time Out, and update a walk-in's details.</p>
     <p><b>No signal?</b> Keep scanning. Everything is saved on this phone and sent when there is signal. Open the app with signal the day before duty.</p>
     <h2 style="margin-top:14px">What the buzzes mean</h2>${LEGEND}
@@ -841,7 +865,7 @@ function guide() {
 }
 $('btn-guide').onclick = guide;
 $('btn-sync').onclick = () => syncNow(true);
-$('btn-signout').onclick = () => { if (!confirm('Sign out? Saved scans stay on this phone and are sent after you sign in again.')) return; auth = null; store.del('auth'); try { google.accounts.id.disableAutoSelect(); } catch (e) { /* not loaded */ } render(); };
+$('btn-signout').onclick = () => { if (!confirm('Sign out? Saved scans stay on this phone and are sent after you sign in again.')) return; auth = null; session = null; store.del('auth'); store.del('session'); try { google.accounts.id.disableAutoSelect(); } catch (e) { /* not loaded */ } render(); };
 $('btn-erase').onclick = () => {
   const n = pending();
   if (!confirm((n ? n + ' item(s) have not been sent yet and will be lost. ' : '') + 'Erase this phone\'s copy of the roster and sign out?')) return;
