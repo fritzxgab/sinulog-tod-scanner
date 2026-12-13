@@ -6,10 +6,11 @@
  * WHEN YOU CHANGE ANY SCANNER FILE: raise VERSION below (for example to scanner-1.1), then upload. Phones show
  * "A new version of the scanner is ready" the next time they open the app with signal.
  *
+ *  scanner-1.1  13 Dec 2026  Pause after each scan; SLSCI Sinulog ToD title; logo and uniform colours (logo.png added).
  *  scanner-1.0  13 Dec 2026  First version.
  */
-const VERSION = 'scanner-1.0';
-const FILES = ['./', 'index.html', 'privacy.html', 'jsQR.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const VERSION = 'scanner-1.1';
+const FILES = ['./', 'index.html', 'privacy.html', 'jsQR.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'logo.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)));

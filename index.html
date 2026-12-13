@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#334155">
+<meta name="theme-color" content="#1b2a5c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="ToD Scanner">
+<meta name="apple-mobile-web-app-title" content="SLSCI Sinulog ToD">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" href="icon-192.png">
-<title>ToD Scanner</title>
+<title>SLSCI Sinulog ToD</title>
 <!--
   Sinulog Tour of Duty Scanner (Surf Life Saving Cebu)
   The officers' phone page: Google sign-in, offline roster, QR scanning, Lookup, walk-ins and spare cards.
@@ -19,10 +19,13 @@
   HANDOVER: when the tracker moves to another Google account, change only the two lines in CONFIG below
   (the new web app address and the new Google Client ID), then upload this file to GitHub again.
 
+  v1.1  13 Dec 2026  The camera pauses after each scan until Scan next is tapped. Title "SLSCI Sinulog ToD" plus the
+                     Duty Year; SLSCI logo and uniform colours (navy with the yellow-orange-red stripe). Title from the
+                     tracker's Settings (no yearly edit needed).
   v1.0  13 Dec 2026  First version (Phase 3).
 -->
 <style>
-  :root { --slate:#334155; --dark:#1e293b; --muted:#64748b; --line:#cbd5e1; --band:#f1f5f9; --amber:#fdecc8;
+  :root { --slate:#1b2a5c; --dark:#121d42; --sun:linear-gradient(90deg,#fdc82e,#f78c1e 55%,#dc2828); --muted:#64748b; --line:#cbd5e1; --band:#f1f5f9; --amber:#fdecc8;
           --amberText:#7c4a03; --gold:#a16207; --bg:#f8fafc; --white:#fff; --warn:#fff4e5; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html, body { margin:0; height:100%; background:var(--bg); color:#1f2937;
@@ -38,8 +41,11 @@
   header { position:sticky; top:0; z-index:5; background:var(--slate); color:#fff; padding:10px 14px calc(10px) 14px;
            padding-top:max(10px, env(safe-area-inset-top)); display:flex; align-items:center; gap:10px; }
   header h1 { font-size:17px; margin:0; flex:1; }
+  header::after { content:''; position:absolute; left:0; right:0; bottom:-5px; height:5px; background:var(--sun); }
+  header img { width:30px; height:30px; border-radius:50%; background:#fff; }
   header .dot { width:10px; height:10px; border-radius:50%; background:#94a3b8; }
   header .dot.on { background:#4ade80; }
+  #banners { margin-top:5px; }
   #banners > div { padding:9px 14px; font-size:14px; border-bottom:1px solid var(--line); display:flex; gap:8px; align-items:center; }
   #banners .stale { background:#c62828; color:#fff; font-weight:600; }
   #banners .info { background:var(--amber); color:var(--amberText); }
@@ -88,7 +94,8 @@
 </head>
 <body>
 <header>
-  <h1 id="title">ToD Scanner</h1>
+  <img src="logo.png" alt="SLSCI">
+  <h1 id="title">SLSCI Sinulog ToD</h1>
   <span class="hint" id="who" style="color:#cbd5e1"></span>
   <span class="dot" id="net" title="Signal"></span>
 </header>
@@ -96,7 +103,7 @@
 
 <!-- Sign-in / erased screen -->
 <div id="screen-gate" class="hidden">
-  <img src="icon-192.png" alt="" width="84" height="84" style="border-radius:18px">
+  <img src="logo.png" alt="Surf Life Saving Cebu" width="120" height="120">
   <h2 id="gate-title">Sign in</h2>
   <p id="gate-text">Officers only. Sign in once with signal; after that the scanner works with no signal.</p>
   <div id="gbtn" style="display:flex;justify-content:center;margin:16px 0"></div>
@@ -106,7 +113,8 @@
 <main id="app" class="hidden">
   <!-- Scan -->
   <section id="tab-scan">
-    <div id="video-wrap" class="hidden"><video id="video" playsinline muted></video><div id="frame"></div></div>
+    <div id="video-wrap" class="hidden"><video id="video" playsinline muted></video><div id="frame"></div>
+      <div id="paused" class="hidden" style="position:absolute;inset:0;background:rgba(15,23,42,.6);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;text-align:center;padding:20px">Paused: finish this scan, then tap Scan next</div></div>
     <div class="row" style="margin-top:10px">
       <button id="btn-cam">Start scanning</button>
       <button id="btn-torch" class="ghost hidden">Flashlight</button>
@@ -167,7 +175,7 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '1.0';
+const APP_VERSION = '1.1';
 const TZ = 'Asia/Manila';
 const REPEAT_MS = 5 * 60000, MID_MS = 30 * 60000, STALE_MS = 24 * 3600000;
 
@@ -202,7 +210,7 @@ const pending = () => queue.walkins.length + queue.updates.length + queue.links.
 let toastTimer;
 function toast(msg) {
   let t = $('toast');
-  if (!t) { t = document.createElement('div'); t.id = 'toast'; t.style.cssText = 'position:fixed;left:50%;bottom:88px;transform:translateX(-50%);background:#1e293b;color:#fff;padding:10px 14px;border-radius:10px;z-index:30;max-width:90%;font-size:14px'; document.body.appendChild(t); }
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; t.style.cssText = 'position:fixed;left:50%;bottom:88px;transform:translateX(-50%);background:#121d42;color:#fff;padding:10px 14px;border-radius:10px;z-index:30;max-width:90%;font-size:14px'; document.body.appendChild(t); }
   t.textContent = msg; t.style.display = 'block'; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = 'none', 3500);
 }
 
@@ -315,10 +323,13 @@ function undo(scanId) {
 }
 
 // ---------------- Scanning ----------------
-let busy = false, lastText = '', lastAt = 0;
+let busy = false, paused = false, lastText = '', lastAt = 0;
+/** After each scan the camera pauses until the officer taps "Scan next" (decided by Fritz, 13 Dec 2026). */
+function pauseScan() { paused = true; $('paused').classList.remove('hidden'); }
+function resumeScan() { paused = false; lastText = ''; $('paused').classList.add('hidden'); $('result').classList.add('hidden'); }
 function onCode(text) {
   const id = String(text || '').trim().toUpperCase();
-  if (!id || busy || !$('modal').classList.contains('hidden')) return;
+  if (!id || busy || paused || !$('modal').classList.contains('hidden')) return;
   if (id === lastText && Date.now() - lastAt < 4000) return;
   lastText = id; lastAt = Date.now();
   handleScan(id, Date.now());
@@ -370,13 +381,17 @@ function cardOf(p) {
   return { id: p.id, name: p.name || p.id, category: p.category || '', minor: p.minor === 'Yes', warnings: w, clearance: p.clearance || '' };
 }
 function showResult(c, line, warn, scanId) {
+  pauseScan();
   const r = $('result');
   r.className = 'card' + (warn ? ' warn' : '');
   r.innerHTML = `<div class="big">${esc(c.name)}</div>
     <div class="hint">${esc(c.id || '')}${c.category ? ' · ' + esc(c.category) : ''}</div>
     <div>${c.minor ? '<span class="badge minor">Minor</span>' : ''}${(c.warnings || []).map(x => '<span class="badge warn">' + esc(x) + '</span>').join('')}</div>
     <p style="margin:10px 0 0;font-weight:700">${esc(line)}</p>
-    ${scanId ? '<div class="row" style="margin-top:10px"><button class="ghost" id="btn-undo">Undo this scan</button>' + (byId[c.id] ? '<button class="ghost" id="btn-open">Details</button>' : '') + '</div>' : ''}`;
+    <div class="row" style="margin-top:10px"><button id="btn-next">Scan next</button></div>
+    ${scanId ? '<div class="row" style="margin-top:8px"><button class="ghost" id="btn-undo">Undo this scan</button>' + (byId[c.id] ? '<button class="ghost" id="btn-open">Details</button>' : '') + '</div>' : ''}`;
+  $('btn-next').onclick = resumeScan;
+  r.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   if (scanId) {
     $('btn-undo').onclick = () => undo(scanId);
     if ($('btn-open')) $('btn-open').onclick = () => openPerson(c.id);
@@ -783,6 +798,8 @@ function renderCounts() {
 let updateWorker = null;
 function render() {
   renderCounts();
+  const t = 'SLSCI Sinulog ToD' + (data && data.dutyYear ? ' ' + data.dutyYear : '');
+  $('title').textContent = t; document.title = t;
   $('net').classList.toggle('on', navigator.onLine);
   $('who').textContent = auth && auth.email ? auth.email.split('@')[0] : '';
   const b = [];
@@ -806,7 +823,7 @@ function render() {
   $('problems').innerHTML = problems.length ? '<div class="name">Not accepted by the tracker</div>' + problems.map(p => `<div class="hint" style="margin-top:6px">• ${esc(p.what)}: ${esc(p.error)}</div>`).join('')
     + '<div class="row" style="margin-top:8px"><button class="ghost" id="pr-clear">Clear this list</button></div>' : '';
   if ($('pr-clear')) $('pr-clear').onclick = () => { problems = []; store.set('problems', problems); render(); };
-  $('about').textContent = 'Scanner v' + APP_VERSION + ' · ' + (auth && auth.email ? 'Signed in as ' + auth.email : 'Not signed in') + ' · Phone code ' + dev.code;
+  $('about').textContent = 'SLSCI Sinulog ToD scanner v' + APP_VERSION + ' · ' + (auth && auth.email ? 'Signed in as ' + auth.email : 'Not signed in') + ' · Phone code ' + dev.code;
 }
 
 // ---------------- Guide (first open of each day, and from Sync) ----------------
