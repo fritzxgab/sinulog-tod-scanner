@@ -18,6 +18,29 @@
   web app address and the new Google Client ID), then upload this file again. The address is the scanner's address plus
   dashboard/ (https://fritzxgab.github.io/sinulog-tod-scanner/dashboard/). TEST COPY: add ?test to the address.
 
+  v0.4  15 Dec 2026  Phase 4, Step 3b (decided by Fritz; needs back end v0.12):
+                     Pins: every pin has a thin dark navy outer ring and a soft white glow, so it stands out on any colour.
+                     Only stations can be Occupied (positions show Active and Inactive only).
+                     Places: each place can have a Description, shown instead of the level words with the arrow kept
+                     ("Station 7 · ▼ Garage Station"). Edit Mode > Places… adds a station or position, edits a place's name,
+                     short label, roles, team sizes and description, removes a place (when Inactive, with nobody there and no
+                     Standby Team) and brings back a removed one. Clicking a pin in Edit Mode also edits its description.
+                     Markups in Edit Mode: Pen, Line, Arrow, Box and Circle (see-through fill, text in the middle), Text
+                     (a plain textbox, like Microsoft Paint) and Select (click, or drag a box; move by dragging; Copy, Paste,
+                     Delete, Undo, also Ctrl+C, Ctrl+V, Delete, Ctrl+Z). Colours: black, white, yellow, orange, pink, grey
+                     (never the status colours). Markups are saved with the layout (Save and lock) and can be hidden (✎ button).
+                     Legend can be hidden (≡ button).
+                     TV view: opens showing what the laptop shows at that moment (map position, labels, legend, filter,
+                     markups), then keeps its own settings, so changes on the laptop no longer change the TV. A control strip
+                     appears in the TV's top bar when the mouse moves onto it (zoom, Recenter, labels, legend, markups, filter). Clicking a pin,
+                     a row in Places or an alert opens a read-only card: the place's description, status, head count, and the
+                     names of the people there (and of its Standby Teams waiting at Base) with their roles; never sensitive
+                     details, and no buttons. The TV card also shows the place's alerts, its team size (e.g. "3 of min 5"),
+                     how long each person has been there, each Standby Team's readiness, and chairs and beds in use; a Support
+                     volunteer named leader of a Standby Team is listed under that team too (needs back end v0.12).
+                     Hide everything (⊘ on the laptop, in the TV's strip): hides the legend, labels, markups and the pins box
+                     at once; pressing it again brings back exactly what was showing before (own settings are kept).
+                     Fix: a place card's Standby Team line now finds its readiness by the team's ID.
   v0.3.1 15 Dec 2026 Fritz's review of v0.3 (decided by Fritz): pins 30% smaller; symbols in the round frames (Star of Life
                      for stations, binoculars for spotters, a group for Center Aisle, an arched door for Porta Mayor) and Base
                      as the SLSCI logo inside a house-shaped frame; the code shows as a small label under each pin, and labels
@@ -179,8 +202,6 @@
   .ghost { position:fixed; z-index:40; pointer-events:none; transform:translate(-50%,-50%); background:var(--edit); color:#fff;
            border-radius:16px; padding:5px 10px; font-weight:700; font-size:12px; box-shadow:0 2px 8px rgba(0,0,0,.3); }
   body.editing .legend, body.editing .layoutbox, body.editing #closeall { display:none !important; }
-  body.editing #recenter { top:62px; }
-  body.editing .zoom { top:62px; }
   body.armed #map { cursor:crosshair; }
   #btn-edit.on { background:var(--edit); color:#fff; border-color:var(--edit); }
   .lvl { display:flex; flex-direction:column; gap:6px; margin-top:8px; }
@@ -194,7 +215,33 @@
   body.tv .right { width:520px; font-size:17px; }
   body.tv .places td { font-size:17px; padding:8px 6px; }
   body.tv .alert { font-size:17px; }
-  body.tv .zoom, body.tv #recenter { display:none; }
+  body.tv .zoom { display:none; }
+  body.tv .pcard { width:440px; font-size:17px; }
+  body.tv .pcard .pc-head h2 { font-size:20px; }
+  body.tv table.lineup { font-size:17px; } body.tv table.lineup td:first-child { width:170px; }
+  body.tv .places tr, body.tv .alert { cursor:pointer; }
+  /* TV control strip (v0.4): appears when the mouse moves over the TV */
+  #tvbar { top:8px; left:50%; transform:translateX(-50%); display:flex; gap:6px; align-items:center; z-index:8; padding:5px 8px; font-size:15px; color:var(--slate); }
+  #tvbar.hidden { display:none; }
+  #tvbar button { padding:6px 12px; font-size:15px; }
+  #tvbar select { width:auto; padding:5px 8px; font-size:15px; }
+  .legend.off { display:none; }
+  /* Markup tools (v0.4) */
+  #mk-bar { position:absolute; left:8px; top:calc(var(--ebh, 50px) + 8px); z-index:7; width:156px; background:#fff; border:2px solid var(--edit);
+           border-radius:8px; padding:6px; display:grid; grid-template-columns:1fr 1fr; gap:4px; box-shadow:0 2px 8px rgba(0,0,0,.18);
+           max-height:calc(100% - var(--ebh, 50px) - 70px); overflow:auto; }
+  #mk-bar button { padding:4px 4px; font-size:12px; }
+  #mk-bar button.on { background:var(--edit); color:#fff; border-color:var(--edit); }
+  #mk-bar .full { grid-column:span 2; }
+  #mk-bar .lbl { font-size:11px; color:var(--muted); grid-column:span 2; margin-top:2px; }
+  #mk-bar .sws { grid-column:span 2; display:flex; gap:5px; flex-wrap:wrap; }
+  #mk-bar .sw { width:22px; height:22px; border-radius:50%; padding:0; border:2px solid #cbd5e1; }
+  #mk-bar .sw.on { outline:3px solid var(--slate); outline-offset:1px; }
+  #mk-bar .sizes { grid-column:span 2; display:grid; grid-template-columns:1fr 1fr 1fr; gap:4px; }
+  body.editing .zoom, body.editing #recenter { top:calc(var(--ebh, 50px) + 12px); }
+  body.mktool #map { cursor:crosshair; }
+  textarea { font:inherit; width:100%; padding:8px 10px; border:1px solid #94a3b8; border-radius:7px; min-height:80px; }
+  .plist .row { cursor:default; } .plist .row .btns { margin:0; }
   body.tv .tvhide { display:none !important; }
   body:not(.tv) .tvonly { display:none !important; }
   /* Opening intro (same as the scanner's v1.3): the Sto. Niño, a crowd waving their arms, gold rays, the uniform stripe and "Viva Pit Señor!". About 2 seconds; a tap skips it. */
@@ -266,6 +313,7 @@
   <button class="tvhide" id="btn-edit" title="Place and move pins on the map">Edit Mode</button>
   <button class="tvhide" id="btn-menu">Menu</button>
   <span class="tvonly pill dim" id="tv-clock"></span>
+  <div class="float hidden tvonly" id="tvbar"></div>
 </header>
 <div id="menu" class="hidden">
   <button id="m-sync">Refresh now</button>
@@ -307,7 +355,7 @@
   <div class="mapwrap">
     <div id="map"></div>
     <button id="recenter" class="hidden">Recenter</button>
-    <div class="float zoom"><button id="z-in" aria-label="Zoom in">+</button><button id="z-out" aria-label="Zoom out">−</button><button id="z-lbl" title="Show or hide all labels" aria-label="Labels">Aa</button></div>
+    <div class="float zoom"><button id="z-in" aria-label="Zoom in">+</button><button id="z-out" aria-label="Zoom out">−</button><button id="z-lbl" title="Show or hide all labels" aria-label="Labels">Aa</button><button id="z-leg" title="Show or hide the legend" aria-label="Legend">≡</button><button id="z-mk" title="Show or hide the markups (drawings)" aria-label="Markups">✎</button><button id="z-all" title="Hide everything (legend, labels, markups, pins box). Press again to bring back what was showing." aria-label="Hide everything">⊘</button></div>
     <div class="float hidden" id="nopins"></div>
     <div class="float legend" title="Click an item to highlight those pins">
       <span data-lg="Active"><i class="dot" style="background:var(--active)"></i>Active</span><span data-lg="Occupied"><i class="dot" style="background:var(--occupied)"></i>Occupied</span>
@@ -320,6 +368,7 @@
     <div class="float hidden" id="closeall"><button id="btn-closeall">Close all cards</button></div>
     <div id="edit-bar" class="hidden"></div>
     <div id="strip" class="hidden"></div>
+    <div id="mk-bar" class="hidden"></div>
   </div>
 
   <div class="col right">
@@ -357,7 +406,7 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '0.3.1';
+const APP_VERSION = '0.4';
 const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);
 const TV = /[?&]tv\b/.test(location.search);
 const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
@@ -383,6 +432,18 @@ fixQueue();
 const saveQueue = () => { store.set('queue', queue); if (typeof broadcast === 'function') broadcast(); };
 const pendingCount = () => ['views', 'scans', 'walkins', 'updates', 'links', 'ops'].reduce((n, k) => n + queue[k].length, 0);
 let ui = store.get('ui', { filter: 'all', layout: '' });
+/**
+ * TV view settings (v0.4, decided by Fritz): when the TV window opens it copies what the laptop shows (labels, legend,
+ * filter, markups, map position); after that it keeps its own copy ('tvui'), so changes on the laptop don't reach it.
+ */
+const UI_KEY = TV ? 'tvui' : 'ui';
+if (TV) {
+  let fresh = true;
+  try { fresh = !sessionStorage.getItem(PREFIX + 'tvInit'); sessionStorage.setItem(PREFIX + 'tvInit', '1'); } catch (e) { /* no session storage */ }
+  if (fresh) { ui = Object.assign({}, ui, { view: store.get('view', null) }); store.set('tvui', ui); }
+  else ui = store.get('tvui', ui);
+}
+function saveUi() { store.set(UI_KEY, ui); if (!TV && typeof broadcast === 'function') broadcast(); }
 let dev = store.get('dev', null);
 if (!dev) { dev = { code: Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, 'X') }; store.set('dev', dev); }
 const devName = () => 'Base laptop (' + dev.code + ')';
@@ -499,7 +560,7 @@ function currentLayout() {
   const name = Object.keys(ls).filter(n => isDayLayout(n) && n.slice(DAY_PREFIX.length) <= today).sort().pop();
   if (!name) return null;
   const day = name.slice(DAY_PREFIX.length);
-  return { name, day, today: day === today, pins: ls[name].pins || [], mapVersion: ls[name].mapVersion };
+  return { name, day, today: day === today, pins: ls[name].pins || [], mapVersion: ls[name].mapVersion, markups: ls[name].markups || [] };
 }
 const namedLayouts = () => Object.keys((data && data.layouts) || {}).filter(n => !isDayLayout(n)).sort();
 const pinOf = (code) => { const lay = currentLayout(); return lay ? lay.pins.find(p => String(p.code).toUpperCase() === code) : null; };
@@ -516,7 +577,7 @@ function dutyDayLabel() {
 }
 
 // ---------------- Map ----------------
-let svg = null, core = { x: 182, y: 90, w: 445, h: 600 }, vb = null, pinLayer = null, mapBox = { w: 1169, h: 752 };
+let svg = null, core = { x: 182, y: 90, w: 445, h: 600 }, vb = null, pinLayer = null, mkLayer = null, mapBox = { w: 1169, h: 752 };
 async function loadMap() {
   const txt = await (await fetch('map.svg')).text();
   $('map').innerHTML = txt;
@@ -526,7 +587,11 @@ async function loadMap() {
   const c = (svg.getAttribute('data-core') || '').split(/\s+/).map(Number);
   if (c.length === 4 && c.every(n => !isNaN(n))) core = { x: c[0], y: c[1], w: c[2], h: c[3] };
   vb = Object.assign({}, core);
+  if (TV && ui.view && +ui.view.w > 0 && !isNaN(+ui.view.x)) vb = { x: +ui.view.x, y: +ui.view.y, w: +ui.view.w, h: +ui.view.h };
   svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  mkLayer = document.createElementNS('http://www.w3.org/2000/svg', 'g');   // markups sit under the pins (v0.4)
+  mkLayer.id = 'markups';
+  svg.appendChild(mkLayer);
   pinLayer = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   pinLayer.id = 'pins';
   svg.appendChild(pinLayer);
@@ -538,8 +603,12 @@ function applyVb() {
   svg.setAttribute('viewBox', [vb.x, vb.y, vb.w, vb.h].map(n => n.toFixed(1)).join(' '));
   const off = Math.abs(vb.x - core.x) > 1 || Math.abs(vb.y - core.y) > 1 || Math.abs(vb.w - core.w) > 1;
   $('recenter').classList.toggle('hidden', !off);
+  // The laptop's map position is kept so a TV view opened later starts at the same spot; the TV keeps its own (v0.4)
+  clearTimeout(viewTimer);
+  viewTimer = setTimeout(() => { const v = { x: vb.x, y: vb.y, w: vb.w, h: vb.h }; if (TV) { ui.view = v; saveUi(); } else store.set('view', v); }, 400);
   drawPins();
 }
+let viewTimer = 0;
 function recenter() { vb = Object.assign({}, core); applyVb(); }
 function zoomAt(f, cx, cy) {
   const w = Math.min(Math.max(vb.w * f, 60), 1500), k = w / vb.w;
@@ -558,6 +627,7 @@ function wirePanZoom() {
   let dragPin = null;   // Edit Mode: { code, zone } of the pin being dragged
   let downPin = null;   // the pin under the pointer when it went down
   el.addEventListener('pointerdown', (e) => {
+    if (mkActive()) { el.setPointerCapture(e.pointerId); mkDown(e); return; }   // markup tools draw instead of panning
     el.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); last = null; moved = 0;
     // With the pointer captured, the pointerup's target is the map itself, so remember the pin pressed here
     downPin = pts.size === 1 && e.target.closest ? e.target.closest('[data-code]') : null;
@@ -567,6 +637,7 @@ function wirePanZoom() {
     if (!dragPin) el.classList.add('drag');
   });
   el.addEventListener('pointermove', (e) => {
+    if (mk) { mkMove(e); return; }
     if (!pts.has(e.pointerId)) return;
     const prev = pts.get(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (dragPin && pts.size === 1) {
@@ -588,11 +659,13 @@ function wirePanZoom() {
   const up = (e) => { pts.delete(e.pointerId); if (!pts.size) el.classList.remove('drag'); last = null; };
   el.addEventListener('lostpointercapture', () => { if (dragPin && edit) { const d = dragPin; dragPin = null; pinDropped(d.code, d.zone); } });
   el.addEventListener('pointerup', (e) => {
+    if (mk) { mkUp(e); return; }
     const wasTap = moved < 4 && pts.size === 1;
     const dp = dragPin; dragPin = null;
     up(e);
     if (dp && edit) { if (wasTap) pinEditor(dp.code); else pinDropped(dp.code, dp.zone); return; }
-    if (!wasTap || TV) return;
+    if (!wasTap) return;
+    if (TV) { if (downPin) openCard(downPin.dataset.code); return; }   // the TV opens a read-only card (v0.4)
     if (edit && edit.armed) { const p = toSvg(e.clientX, e.clientY); placePin(edit.armed, p.x, p.y); return; }
     if (downPin) openCard(downPin.dataset.code);
   });
@@ -638,7 +711,10 @@ const SYMBOLS = `
   <line x1="0" y1="-36" x2="0" y2="42" stroke="currentColor" stroke-width="4"/>
   <circle cx="-8" cy="10" r="4" fill="currentColor"/><circle cx="8" cy="10" r="4" fill="currentColor"/>
 </symbol>
-<clipPath id="clip-logo"><circle cx="0" cy="10" r="25"/></clipPath>`;
+<clipPath id="clip-logo"><circle cx="0" cy="10" r="25"/></clipPath>
+<radialGradient id="pin-glow"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".55" stop-color="#fff" stop-opacity=".7"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>`;
+/** v0.4 (approved by Fritz): a thin dark navy outer ring and a soft white glow behind every pin, so it shows on any colour. */
+const NAVY = '#1b2a5c';
 const HOUSE = 'M0,-50 L50,-6 L39,-6 L39,46 L-39,46 L-39,-6 L-50,-6 Z';
 function ensureDefs() {
   if (!svg || svg.querySelector('#sym-star')) return;
@@ -655,14 +731,14 @@ function symbolFor(p) {
   return '';
 }
 /** Labels (the code tag under each pin): all on or off, and one by one (kept on this laptop; the TV follows it). */
-const labelShown = (code) => ui.labels !== false && (ui.hideLabels || []).indexOf(code) === -1;
+const labelShown = (code) => !ui.clean && ui.labels !== false && (ui.hideLabels || []).indexOf(code) === -1;
 function toggleLabel(code) {
   const h = ui.hideLabels || [];
   ui.hideLabels = h.indexOf(code) === -1 ? h.concat([code]) : h.filter(c => c !== code);
-  store.set('ui', ui); broadcast(); render();
+  saveUi(); render();
 }
 /** Legend click: highlight that kind of pin and draw it on top of the others (laptop and TV). Click again to clear. */
-let legendFocus = '';
+let legendFocus = ui.legend || '';
 function legendHit(key, p, status, empty, doc, pin) {
   switch (key) {
     case 'Active': case 'Occupied': case 'Inactive': return p.type !== 'Base' && status === key;
@@ -676,6 +752,7 @@ function legendHit(key, p, status, empty, doc, pin) {
 }
 function setLegend(key) {
   legendFocus = legendFocus === key ? '' : key;
+  ui.legend = legendFocus; saveUi();
   document.querySelectorAll('.legend [data-lg]').forEach(x => x.classList.toggle('on', x.dataset.lg === legendFocus));
   drawPins();
 }
@@ -683,6 +760,7 @@ function drawPins() {
   if (!pinLayer) return;
   ensureDefs();
   pinLayer.innerHTML = '';
+  drawMarkups();
   const lay = edit ? { name: 'Edit Mode', pins: edit.pins } : currentLayout();
   const pl = places();
   const s = Math.max(vb.w / core.w, 0.25) * 0.7;     // pins keep their size on screen as you zoom (v0.3.1: 30% smaller)
@@ -709,15 +787,19 @@ function drawPins() {
     const R = isBase ? r * 1.35 : r;
     if (hit) el('circle', { cx: x, cy: y, r: R * 1.75, fill: 'rgba(245,158,11,.18)', stroke: '#f59e0b', 'stroke-width': 2.5 * s }, g);
     if (edit) el('circle', { cx: x, cy: y, r: R * 1.4, fill: '#fff7ef', stroke: '#f2994a', 'stroke-width': 2 * s }, g);
-    if (!edit && cards.some(c => c.code === p.code) && !TV) el('circle', { cx: x, cy: y, r: R * 1.55, fill: 'none', stroke: '#334155', 'stroke-width': 2.2 * s, 'stroke-dasharray': (3 * s) + ' ' + (2 * s) }, g);
+    if (!edit && cards.some(c => c.code === p.code)) el('circle', { cx: x, cy: y, r: R * 1.55, fill: 'none', stroke: '#334155', 'stroke-width': 2.2 * s, 'stroke-dasharray': (3 * s) + ' ' + (2 * s) }, g);
     if (isBase) {
+      el('circle', { cx: x, cy: y, r: R * 1.7, fill: 'url(#pin-glow)', 'pointer-events': 'none' }, g);
       const h = el('g', { transform: `translate(${x},${y}) scale(${R / 50})` }, g);
+      el('path', { d: HOUSE, fill: NAVY, stroke: NAVY, 'stroke-width': 13, 'stroke-linejoin': 'round' }, h);
       el('path', { d: HOUSE, fill: COLOR.Base, stroke: '#fff', 'stroke-width': 4, 'stroke-linejoin': 'round' }, h);
       el('circle', { cx: 0, cy: 10, r: 27, fill: '#fff' }, h);
       el('image', { href: '../logo.png', x: -25, y: -15, width: 50, height: 50, 'clip-path': 'url(#clip-logo)', 'pointer-events': 'none' }, h);
     } else {
       const fill = p.type === 'Position' ? PURPLE : (COLOR[status] || COLOR.Inactive);
       const ring = p.type === 'Position' ? (COLOR[status] || '#fff') : '#fff';
+      el('circle', { cx: x, cy: y, r: r * 1.75, fill: 'url(#pin-glow)', 'pointer-events': 'none' }, g);
+      el('circle', { cx: x, cy: y, r: r + (p.type === 'Position' ? 3.4 : 2.6) * s, fill: NAVY }, g);
       el('circle', { cx: x, cy: y, r, fill, stroke: ring, 'stroke-width': (p.type === 'Position' ? 3 : empty ? 2.4 : 1.6) * s, 'stroke-dasharray': empty ? (4 * s) + ' ' + (3 * s) : 'none' }, g);
       const sym = symbolFor(p);
       if (sym) el('use', { href: '#sym-' + sym, x: x - r * 0.8, y: y - r * 0.8, width: r * 1.6, height: r * 1.6, color: fill, 'pointer-events': 'none' }, g);
@@ -751,6 +833,14 @@ function drawPins() {
   const cur = currentLayout();
   $('layoutbox').textContent = (cur ? (cur.today ? "Today's pins (saved)" : 'Pins from ' + cur.day + " (today's not saved yet)") : 'No pins saved yet') + ' · map v' + MAP_VERSION;
   $('z-lbl').classList.toggle('on', ui.labels !== false);
+  $('z-leg').classList.toggle('on', !ui.legendHidden);
+  $('z-mk').classList.toggle('on', ui.markups !== false);
+  $('z-all').classList.toggle('on', !!ui.clean);
+  ['z-lbl', 'z-leg', 'z-mk'].forEach(id => { $(id).disabled = !!ui.clean; });   // own settings wait under Hide everything
+  $('layoutbox').classList.toggle('hidden', !!ui.clean && !edit);
+  document.querySelectorAll('.legend [data-lg]').forEach(x => x.classList.toggle('on', x.dataset.lg === legendFocus));
+  document.querySelector('.legend').classList.toggle('off', (!!ui.legendHidden || !!ui.clean) && !edit);
+  if (TV) renderTvBar();
 }
 
 // ---------------- Panels ----------------
@@ -773,7 +863,7 @@ function renderCounts() {
     const n = k === 'all' ? L.length : L.filter(q => groupOf(person(q.id).category) === k).length;
     return `<span class="chip${ui.filter === k ? ' on' : ''}" data-f="${k}">${l} ${n}</span>`;
   }).join('');
-  $('chips').querySelectorAll('[data-f]').forEach(c => c.onclick = () => { ui.filter = c.dataset.f; store.set('ui', ui); render(); });
+  $('chips').querySelectorAll('[data-f]').forEach(c => c.onclick = () => { ui.filter = c.dataset.f; saveUi(); render(); });
   const row = (q, right) => {
     const p = person(q.id);
     return `<div class="row" data-id="${esc(q.id)}"><span class="nm">${esc(p.name || q.name)}${p.minor === 'Yes' ? '<span class="tag minor">Minor</span>' : ''}${/^Walk-in/.test(p.type || '') ? '<span class="tag walkin">Walk-in</span>' : ''}${p.clearance && !/^Cleared/.test(p.clearance) ? '<span class="tag warn">Not cleared</span>' : ''}${q.pending ? '<span class="pend">waiting</span>' : ''}</span><small>${esc(right)}</small></div>`;
@@ -793,7 +883,7 @@ function renderAlerts() {
   $('alert-count').textContent = list.length ? '(' + list.length + ')' : '';
   $('alerts').innerHTML = list.length ? list.map(a => `<div class="alert" data-code="${esc(a[0])}"><b>${esc(a[1])}</b>${esc(a[2])}</div>`).join('')
     : '<div class="muted">No alerts.</div>';
-  if (!TV) $('alerts').querySelectorAll('[data-code]').forEach(x => x.onclick = () => placeClicked(x.dataset.code));
+  $('alerts').querySelectorAll('[data-code]').forEach(x => x.onclick = () => placeClicked(x.dataset.code));
 }
 function renderPlaces() {
   const pl = places();
@@ -806,18 +896,18 @@ function renderPlaces() {
       const n = live().filter(q => pl[k].type === 'Base' ? q.state === BASE_STATE : q.state === 'Deployed' && q.place === k).length;
       const here = pl[k].type === 'Base' ? n : (n + (b.max ? ' / ' + b.max : ''));
       const alert = (b.alerts || []).length ? ' <span class="tag warn">' + b.alerts.length + '</span>' : '';
-      const lv = levelWords(k);
+      const lv = subOf(k);
       return `<tr data-code="${esc(k)}"><td><b>${esc(pl[k].label)}</b> <span class="muted">${esc(pl[k].name)}${lv ? ' · ' + esc(lv) : ''}</span>${alert}</td>
         <td><span class="status s-${esc(st)}">${esc(st)}</span></td><td style="text-align:right">${esc(here)}</td>
         <td style="text-align:right">${(b.standbyTeams || []).length || ''}</td></tr>`;
     }).join('');
-  if (!TV) $('places').querySelectorAll('[data-code]').forEach(r => r.onclick = () => placeClicked(r.dataset.code));
+  $('places').querySelectorAll('[data-code]').forEach(r => r.onclick = () => placeClicked(r.dataset.code));
 }
 /** A place clicked in the Places list or Alerts: its card, or in Edit Mode its pin (or arm it to place). */
 function placeClicked(code) {
   if (!edit) { openCard(code); return; }
   if (edit.pins.some(p => p.code === code)) pinEditor(code);
-  else { edit.armed = code; renderEditUi(); toast('Now click the spot on the map for ' + places()[code].name + '.'); }
+  else { edit.armed = code; edit.tool = 'pins'; renderEditUi(); toast('Now click the spot on the map for ' + places()[code].name + '.'); }
 }
 
 // ---------------- Place cards: up to 3 open at once (decided by Fritz, 15 Dec 2026) ----------------
@@ -833,7 +923,7 @@ function slotPos(slot) {
   return { x: Math.max(8, W - 370 - 60 - slot * CARD_STEP), y: 12 + slot * CARD_STEP };
 }
 function openCard(code) {
-  if (TV || edit || !places()[code]) return;
+  if (edit || !places()[code]) return;
   const c = cards.find(x => x.code === code);
   if (c) { c.z = ++zTop; renderCards(); drawPins(); return; }   // already open: bring it forward
   let slot = [0, 1, 2].find(i => !cards.some(x => x.slot === i));
@@ -850,8 +940,7 @@ function closeAllCards() { cards = []; renderCards(); drawPins(); }
 function renderCards() {
   const wrap = $('cards');
   cards = cards.filter(c => places()[c.code]);
-  if (TV) cards = [];
-  const show = TV || edit ? [] : cards;
+  const show = edit ? [] : cards;
   wrap.querySelectorAll('.pcard').forEach(b => { if (!show.some(c => c.code === b.dataset.card)) b.remove(); });
   const order = show.slice().sort((a, b) => a.z - b.z);
   order.forEach((c, i) => {
@@ -897,6 +986,7 @@ function wireCard(box) {
   });
 }
 function renderCard(code, box) {
+  if (TV) { renderTvCard(code, box); return; }
   const p = places()[code];
   const pinned = p.type === 'Base' || hasPin(code);
   const b = boardOf(code) || { standbyTeams: [], alerts: [] };
@@ -914,13 +1004,13 @@ function renderCard(code, box) {
   const waitingStatus = queue.ops.some(o => o.action === 'status' && o.data.code === code);
   const teams = ((data && data.teams) || []).filter(t => t.place === code);
   const teamHtml = teams.map(t => {
-    const info = (b.standbyTeams || []).find(x => String(x.text || '').indexOf(t.label) === 0);
+    const info = (b.standbyTeams || []).find(x => x.id === t.id);
     const mem = live().filter(q => q.team === t.id && (q.state === 'On Standby' || q.state === 'Deployed'));
     return `<div style="margin-top:8px;padding:8px;background:var(--band);border-radius:8px;font-size:13px"><b>${esc(t.label)}</b>${info ? ':' + esc(String(info.text).split(':').slice(1).join(':')) : ''}
       <div>${mem.map(q => `<a href="#" data-id="${esc(q.id)}">${esc(person(q.id).name)}</a>${q.role && q.role !== 'Member' ? ' (' + esc(q.role) + ')' : ''}`).join(' · ') || '<span class="muted">No one yet.</span>'}</div>
       <div class="btns"><button data-add="${esc(t.id)}">Add people</button><button data-swap="${esc(t.id)}">Swap in</button><button data-rm="${esc(t.id)}">Remove team</button></div></div>`;
   }).join('');
-  const lv = levelWords(code);
+  const lv = subOf(code);
   if (lv) pills.push(`<span class="pill" style="background:var(--band)">${esc(lv)}</span>`);
   const locked = placeLocked(code);
   // Occupied details typed on this laptop show at once, before the tracker confirms them
@@ -931,7 +1021,7 @@ function renderCard(code, box) {
     ${!isBase && st === 'Occupied' && occText ? '<div class="muted" style="margin-bottom:6px">' + esc(occText) + '</div>' : ''}
     ${locked ? '<div class="note wait">Waiting for the tracker to confirm the last action here. Other places still work.</div>' : ''}
     ${isBase || pinned ? '' : '<div class="note warn">No pin on the map yet. Place its pin in Edit Mode (button at the top) before setting it Active or Occupied.</div>'}
-    ${isBase ? '' : `<div class="btns" style="margin:0 0 8px">${sb('Active', 'Active')}${sb('Occupied', 'Occupied…')}${sb('Inactive', 'Inactive')}${p.chairs || p.beds ? '<button data-act="cb">Chairs / beds</button>' : ''}</div>`}
+    ${isBase ? '' : `<div class="btns" style="margin:0 0 8px">${sb('Active', 'Active')}${p.type === 'Station' ? sb('Occupied', 'Occupied…') : ''}${sb('Inactive', 'Inactive')}${p.chairs || p.beds ? '<button data-act="cb">Chairs / beds</button>' : ''}</div>`}
     <table class="lineup">${lines.join('') || '<tr><td colspan="2" class="muted">Nobody here.</td></tr>'}</table>
     ${isBase ? '' : `<div class="btns">${st !== 'Inactive' ? '<button class="dark" data-act="dep">Deploy here…</button>' : ''}${here.length ? '<button data-act="mv">Move all…</button><button data-act="cball">Call back all</button>' : ''}</div>`}
     ${isBase ? '' : `${teamHtml}<div class="btns"><button data-act="team">+ New Standby Team</button><span class="muted" style="font-size:12px;align-self:center">Standby Teams need internet.</span></div>`}
@@ -952,6 +1042,78 @@ function renderCard(code, box) {
   box.querySelectorAll('[data-swap]').forEach(x => x.onclick = () => { const t = teams.find(y => y.id === x.dataset.swap); ask('Swap in?', 'Swap ' + t.label + ' in at ' + p.name + '? The people there now go back to Base (Support stays on). A team that does not meet the rules is not sent.', 'Swap in', () => runNow('swap', { team: t.id }, 'Swap ' + t.label + ' in at ' + p.name)); });
   box.querySelectorAll('[data-rm]').forEach(x => x.onclick = () => { const t = teams.find(y => y.id === x.dataset.rm); ask('Remove team?', 'Remove ' + t.label + '? Its members go back to Base.', 'Remove team', () => runNow('removeTeam', { team: t.id }, 'Remove ' + t.label)); });
 }
+/**
+ * The TV's read-only place card (v0.4, decided by Fritz): the place's description, status and head count, and the names
+ * of the people there (and of its Standby Teams waiting at Base) with their roles. No buttons, no person cards, never
+ * sensitive details.
+ */
+function renderTvCard(code, box) {
+  const p = places()[code];
+  const b = boardOf(code) || { standbyTeams: [], alerts: [] };
+  const st = statusOf(code);
+  const isBase = p.type === 'Base';
+  const order = { 'Team Leader': 0, 'Assistant Team Leader': 1, Member: 2, Support: 3 };
+  const byRole = (x, y) => ((order[x.role] == null ? 2 : order[x.role]) - (order[y.role] == null ? 2 : order[y.role])) || (person(x.id).name || '').localeCompare(person(y.id).name || '');
+  const here = live().filter(q => isBase ? q.state === BASE_STATE : q.state === 'Deployed' && q.place === code).sort(byRole);
+  const dur = (t) => { const m = Math.max(0, Math.round((Date.now() - new Date(t).getTime()) / 60000)); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; };
+  const since = (q) => q.since ? `<div class="muted" style="font-size:.8em">${isBase ? 'at Base' : 'here'} since ${hhmm(q.since)} · ${dur(q.since)}</div>` : '';
+  const nameCell = (q) => esc(person(q.id).name || q.name) + (isDoctor(person(q.id)) ? ' <span class="tag doc">Doctor</span>' : '');
+  const lines = here.map(q => `<tr><td>${esc(isBase ? 'At Base' : q.role || 'Member')}</td><td>${nameCell(q)}${since(q)}</td></tr>`);
+  if (!isBase && st !== 'Occupied' && (p.roles || []).indexOf('Team Leader') !== -1 && !here.some(q => q.role === 'Team Leader')) lines.unshift('<tr><td>Team Leader</td><td>—</td></tr>');
+  const teams = ((data && data.teams) || []).filter(t => t.place === code).map(t => {
+    // Standby members, plus Support volunteers already here who were named to this team (v0.12 teamRole)
+    const mem = live().filter(q => q.team === t.id && (q.state === 'On Standby' || q.state === 'Deployed')).sort(byRole);
+    const info = (b.standbyTeams || []).find(x => x.id === t.id);
+    const ready = info ? (info.ready ? '<span class="status s-Active">Ready</span>' : '<span class="tag warn" style="font-size:.8em">' + esc(String(info.text).split(':').slice(1).join(':').trim()) + '</span>') : '';
+    const roleOf = (q) => q.state === 'Deployed' ? (q.teamRole || 'Member') + ' (Support here now)' : q.role || 'Member';
+    return `<div style="margin-top:10px;padding:8px;background:var(--band);border-radius:8px"><b>${esc(t.label)}</b> <span class="muted">(waiting at Base)</span> ${ready}
+      <table class="lineup">${mem.map(q => `<tr><td>${esc(roleOf(q))}</td><td>${nameCell(q)}</td></tr>`).join('') || '<tr><td colspan="2" class="muted">No one yet.</td></tr>'}</table></div>`;
+  }).join('');
+  const sub = subOf(code);
+  const pills = [`<span class="status s-${esc(st)}">${esc(st)}</span>`];
+  if (!isBase) pills.push(`<span class="pill" style="background:var(--band)">${here.length}${p.min ? ' of min ' + p.min : ''}${p.max ? ' · max ' + p.max : ''}</span>`);
+  else pills.push(`<span class="pill" style="background:var(--band)">${here.length} at Base</span>`);
+  if (p.chairs) pills.push(`<span class="pill" style="background:var(--band)">Chairs ${b.chairsUsed || 0}/${p.chairs}</span>`);
+  if (p.beds) pills.push(`<span class="pill" style="background:var(--band)">Beds ${b.bedsUsed || 0}/${p.beds}</span>`);
+  const alerts = (b.alerts || []).map(a => `<div class="alert" style="cursor:default">${esc(a)}</div>`).join('');
+  box.innerHTML = `<div class="pc-head"><h2>${esc(p.label)} · ${esc(p.name)}</h2>${cards.length >= 2 ? '<button class="ca" data-act="closeall">Close all</button>' : ''}<button class="x" data-act="x" aria-label="Close">×</button></div>
+    ${sub ? '<div class="muted" style="margin:6px 0 2px">' + esc(sub) + '</div>' : ''}
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">${pills.join('')}</div>
+    ${!isBase && st === 'Occupied' && b.occupied ? '<div class="muted" style="margin-bottom:6px">' + esc(b.occupied) + '</div>' : ''}
+    ${alerts}
+    <table class="lineup">${lines.join('') || '<tr><td colspan="2" class="muted">Nobody here.</td></tr>'}</table>${teams}`;
+  box.querySelector('[data-act="x"]').onclick = () => closeCard(code);
+  const ca = box.querySelector('[data-act="closeall"]');
+  if (ca) ca.onclick = closeAllCards;
+}
+
+/** The TV's control strip (v0.4): shows when the mouse moves over the TV, hides after a few seconds. Its own settings. */
+let tvBarTimer = 0;
+function renderTvBar() {
+  const bar = $('tvbar');
+  if (bar.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;   // don't close an open list
+  const on = (b) => b ? ' class="on"' : '';
+  bar.innerHTML = `<button id="tv-zin" aria-label="Zoom in">+</button><button id="tv-zout" aria-label="Zoom out">−</button><button id="tv-rc">Recenter</button>
+    <button id="tv-lbl"${on(ui.labels !== false)}>Labels</button><button id="tv-leg"${on(!ui.legendHidden)}>Legend</button><button id="tv-mk"${on(ui.markups !== false)}>Markups</button><button id="tv-all"${on(!!ui.clean)}>${ui.clean ? 'Show again' : 'Hide everything'}</button>
+    <select id="tv-f" aria-label="Filter">${FILTERS.map(([k, l]) => `<option value="${k}"${ui.filter === k ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+  $('tv-zin').onclick = () => zoomAt(1 / 1.3, vb.x + vb.w / 2, vb.y + vb.h / 2);
+  $('tv-zout').onclick = () => zoomAt(1.3, vb.x + vb.w / 2, vb.y + vb.h / 2);
+  $('tv-rc').onclick = recenter;
+  $('tv-lbl').onclick = () => { ui.labels = ui.labels === false; saveUi(); render(); };
+  $('tv-leg').onclick = () => { ui.legendHidden = !ui.legendHidden; saveUi(); render(); };
+  $('tv-mk').onclick = () => { ui.markups = ui.markups === false; saveUi(); render(); };
+  $('tv-all').onclick = () => { ui.clean = !ui.clean; saveUi(); render(); };
+  ['tv-lbl', 'tv-leg', 'tv-mk'].forEach(id => { $(id).disabled = !!ui.clean; });
+  $('tv-f').onchange = () => { ui.filter = $('tv-f').value; saveUi(); render(); };
+}
+function showTvBar() {
+  if (!TV) return;
+  $('tvbar').classList.remove('hidden');
+  clearTimeout(tvBarTimer);
+  tvBarTimer = setTimeout(() => { if (!$('tvbar').matches(':hover')) $('tvbar').classList.add('hidden'); else showTvBar(); }, 4000);
+}
+// It sits in the TV's header and appears when the mouse moves onto the header, so it never covers the map
+if (TV) document.addEventListener('mousemove', (e) => { if (e.clientY < 70) showTvBar(); });
 function renderSearch() {
   const q = $('q').value.trim().toLowerCase();
   if (q.length < 2) { $('results').innerHTML = ''; return; }
@@ -1060,8 +1222,15 @@ function levelWordsFor(pin) {
   return pin.level === 'Upper' ? '▲ on top / upstairs' : '▼ underneath / inside';
 }
 const levelWords = (code) => levelWordsFor(pinOf(code));
+/** What shows after a place's name (v0.4): its Description with the level arrow kept ("▼ Garage Station"), else the level words. */
+function subOf(code) {
+  const p = places()[code], pin = pinOf(code);
+  const d = p && p.description;
+  if (!d) return levelWordsFor(pin);
+  return (pin && pin.level === 'Upper' ? '▲ ' : pin && pin.level === 'Under' ? '▼ ' : '') + d;
+}
 
-function saveDraft() { store.set('draft', { date: todayYmd(), pins: edit.pins, dirty: edit.dirty, target: edit.target || '' }); }
+function saveDraft() { store.set('draft', { date: todayYmd(), pins: edit.pins, markups: edit.markups, dirty: edit.dirty, target: edit.target || '' }); }
 function markDirty() { edit.dirty = true; saveDraft(); render(); }
 
 function enterEdit() {
@@ -1070,7 +1239,8 @@ function enterEdit() {
     .filter(p => !isNaN(p.x) && !isNaN(p.y));
   const start = (target) => {
     const lay = currentLayout();
-    edit = { pins: target ? fromPins(data.layouts[target].pins) : fromPins(lay && lay.pins), dirty: false, armed: '', target: target || '' };
+    edit = { pins: target ? fromPins(data.layouts[target].pins) : fromPins(lay && lay.pins), dirty: false, armed: '', target: target || '',
+             markups: cloneMk(target ? data.layouts[target].markups : lay && lay.markups), tool: 'pins', sel: [], undo: [] };
     closeSheet(); cards = []; render();
   };
   const today = () => {
@@ -1080,7 +1250,7 @@ function enterEdit() {
   };
   const d = store.get('draft', null);
   if (d && d.date === todayYmd() && d.dirty && Array.isArray(d.pins) && (!d.target || (data.layouts || {})[d.target])) {
-    edit = { pins: d.pins, dirty: true, armed: '', target: d.target || '' };
+    edit = { pins: d.pins, dirty: true, armed: '', target: d.target || '', markups: cloneMk(d.markups), tool: 'pins', sel: [], undo: [] };
     cards = []; render();
     toast('Your unsaved pin changes were kept on this laptop' + (d.target ? ' (layout "' + d.target + '").' : '.'));
     return;
@@ -1099,18 +1269,335 @@ function enterEdit() {
 }
 function leaveEdit() {
   if (!edit) return;
-  const go = () => { edit = null; store.del('draft'); closeSheet(); render(); };
+  const go = () => { edit = null; mk = null; store.del('draft'); closeSheet(); render(); };
   if (edit.dirty) ask('Leave Edit Mode?', 'Your pin changes are not saved and will be thrown away.', 'Throw away changes', go);
   else go();
 }
+// ---------------- Markups (v0.4, decided by Fritz): drawings on the map, saved with the layout ----------------
+// Pen, Line, Arrow, Box and Circle (see-through fill, text in the middle), Text (a plain textbox) and Select (click or
+// drag a box; drag to move; Copy, Paste, Delete, Undo). Colours never use the status colours (green, blue, red, purple, teal).
+const MK_COLORS = [['#111111', 'Black'], ['#ffffff', 'White'], ['#facc15', 'Yellow'], ['#f97316', 'Orange'], ['#ec4899', 'Pink'], ['#6b7280', 'Grey']];
+const MK_TOOLS = [['pins', 'Pins / map'], ['select', 'Select'], ['pen', 'Pen'], ['line', 'Line'], ['arrow', 'Arrow'], ['rect', 'Box'], ['ellipse', 'Circle'], ['text', 'Text']];
+const MK_W = { 1: 1.2, 2: 2.4, 3: 4 };      // line thickness, in map units
+const MK_FS = { 1: 8, 2: 12, 3: 18 };       // text size, in map units
+let mkStyle = store.get('mkStyle', { c: '#111111', w: 2 });
+let mk = null;        // what the pointer is doing with a markup tool
+let mkClip = [];      // copied markups
+let mkLastTap = { id: '', t: 0 };
+const mkActive = () => !!(edit && edit.tool && edit.tool !== 'pins');
+const cloneMk = (a) => JSON.parse(JSON.stringify(Array.isArray(a) ? a : []));
+const mkId = () => 'm' + uid();
+const zk = () => Math.max(vb.w / core.w, 0.25);
+const halo = (c) => (c === '#ffffff' || c === '#facc15') ? '#111111' : '#ffffff';
+
+function mkBox(m) {
+  if (m.pts) {
+    const xs = m.pts.map(p => p[0]), ys = m.pts.map(p => p[1]);
+    return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+  }
+  if (m.t === 'text') {
+    const lines = String(m.text || '').split('\n'), fs = MK_FS[m.s] || 12;
+    return { x: m.x, y: m.y, w: Math.max(1, ...lines.map(l => l.length)) * fs * 0.58, h: lines.length * fs * 1.2 };
+  }
+  return { x: Math.min(m.x, m.x + m.bw), y: Math.min(m.y, m.y + m.bh), w: Math.abs(m.bw), h: Math.abs(m.bh) };
+}
+function mkText(m, x, y, anchor, g) {
+  const fs = MK_FS[m.s] || 12;
+  const t = el('text', { x, y, 'font-size': fs, 'font-weight': 'bold', fill: m.c, stroke: halo(m.c), 'stroke-width': fs * 0.16,
+    'paint-order': 'stroke', 'text-anchor': anchor, 'pointer-events': 'none' }, g);
+  String(m.text || '').split('\n').forEach((l, i) => el('tspan', { x, dy: i ? fs * 1.2 : 0 }, t, l || ' '));
+}
+function drawMk(m, g) {
+  const sw = MK_W[m.s] || 2.4;
+  const line = { stroke: m.c, 'stroke-width': sw, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'pointer-events': 'none' };
+  if (m.t === 'pen') el('path', Object.assign({ d: 'M' + m.pts.map(p => p[0] + ' ' + p[1]).join('L'), fill: 'none' }, line), g);
+  else if (m.t === 'line' || m.t === 'arrow') {
+    const a = m.pts[0], b = m.pts[1];
+    el('line', Object.assign({ x1: a[0], y1: a[1], x2: b[0], y2: b[1] }, line), g);
+    if (m.t === 'arrow') {
+      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]), L = sw * 2.5 + 5;
+      const p1 = [b[0] - L * Math.cos(ang - 0.45), b[1] - L * Math.sin(ang - 0.45)], p2 = [b[0] - L * Math.cos(ang + 0.45), b[1] - L * Math.sin(ang + 0.45)];
+      el('path', { d: `M${b[0]} ${b[1]}L${p1[0]} ${p1[1]}L${p2[0]} ${p2[1]}Z`, fill: m.c, stroke: m.c, 'stroke-width': sw * 0.6, 'stroke-linejoin': 'round', 'pointer-events': 'none' }, g);
+    }
+  } else if (m.t === 'rect' || m.t === 'ellipse') {
+    const b = mkBox(m), shape = Object.assign({ fill: m.c, 'fill-opacity': 0.22 }, line);
+    if (m.t === 'rect') el('rect', Object.assign({ x: b.x, y: b.y, width: b.w, height: b.h, rx: 2 }, shape), g);
+    else el('ellipse', Object.assign({ cx: b.x + b.w / 2, cy: b.y + b.h / 2, rx: b.w / 2, ry: b.h / 2 }, shape), g);
+    if (m.text) { const fs = MK_FS[m.s] || 12, n = String(m.text).split('\n').length; mkText(m, b.x + b.w / 2, b.y + b.h / 2 - (n - 1) * fs * 0.6 + fs * 0.35, 'middle', g); }
+  } else if (m.t === 'text') mkText(m, m.x, m.y + (MK_FS[m.s] || 12) * 0.9, 'start', g);
+}
+/** Markups under the pins: Edit Mode shows the ones being edited; otherwise the day's layout, unless hidden (✎). */
+function drawMarkups() {
+  if (!mkLayer) return;
+  mkLayer.innerHTML = '';
+  const list = edit ? edit.markups : ui.markups === false || ui.clean ? [] : ((currentLayout() || {}).markups || []);
+  list.forEach(m => { try { drawMk(m, mkLayer); } catch (e) { /* skip a broken markup */ } });
+  if (edit && edit.sel.length) edit.markups.filter(m => edit.sel.includes(m.id)).forEach(m => {
+    const b = mkBox(m), pad = 3 * zk();
+    el('rect', { x: b.x - pad, y: b.y - pad, width: b.w + pad * 2, height: b.h + pad * 2, fill: 'none', stroke: '#334155', 'stroke-width': 1.2 * zk(), 'stroke-dasharray': (4 * zk()) + ' ' + (3 * zk()), 'pointer-events': 'none' }, mkLayer);
+  });
+  if (mk && mk.band) {
+    const b = mk.band;
+    el('rect', { x: Math.min(b.x0, b.x1), y: Math.min(b.y0, b.y1), width: Math.abs(b.x1 - b.x0), height: Math.abs(b.y1 - b.y0), fill: 'rgba(51,65,85,.08)', stroke: '#334155', 'stroke-width': zk(), 'stroke-dasharray': (3 * zk()) + ' ' + (2 * zk()), 'pointer-events': 'none' }, mkLayer);
+  }
+}
+function mkHit(x, y) {
+  const tol = 4 * zk();
+  for (let i = edit.markups.length - 1; i >= 0; i--) {
+    const b = mkBox(edit.markups[i]);
+    if (x >= b.x - tol && x <= b.x + b.w + tol && y >= b.y - tol && y <= b.y + b.h + tol) return edit.markups[i];
+  }
+  return null;
+}
+function mkShift(m, dx, dy) {
+  const n = cloneMk([m])[0];
+  if (n.pts) n.pts = n.pts.map(p => [round1(p[0] + dx), round1(p[1] + dy)]); else { n.x = round1(n.x + dx); n.y = round1(n.y + dy); }
+  return n;
+}
+function mkSnap(state) { edit.undo.push(state || JSON.stringify(edit.markups)); if (edit.undo.length > 50) edit.undo.shift(); }
+function mkChanged() { edit.dirty = true; saveDraft(); drawPins(); renderEditUi(); renderHeader(); }
+function mkDown(e) {
+  const p = toSvg(e.clientX, e.clientY), x = round1(p.x), y = round1(p.y), tool = edit.tool;
+  if (tool === 'select') {
+    const hit = mkHit(x, y);
+    if (hit) {
+      const now = Date.now();
+      if (mkLastTap.id === hit.id && now - mkLastTap.t < 450 && ['rect', 'ellipse', 'text'].includes(hit.t)) { mkLastTap = { id: '', t: 0 }; mkEditText(hit.id); return; }
+      mkLastTap = { id: hit.id, t: now };
+      if (!edit.sel.includes(hit.id)) edit.sel = e.shiftKey ? edit.sel.concat([hit.id]) : [hit.id];
+      mk = { mode: 'move', x0: x, y0: y, orig: JSON.stringify(edit.markups), moved: false };
+    } else {
+      if (!e.shiftKey) edit.sel = [];
+      mk = { mode: 'band', band: { x0: x, y0: y, x1: x, y1: y } };
+    }
+    drawPins(); renderEditUi();
+    return;
+  }
+  if (tool === 'text') { mkTextAt(x, y); return; }
+  mkSnap();
+  const m = { id: mkId(), t: tool, c: mkStyle.c, s: mkStyle.w };
+  if (tool === 'pen') m.pts = [[x, y]];
+  else if (tool === 'line' || tool === 'arrow') m.pts = [[x, y], [x, y]];
+  else Object.assign(m, { x, y, bw: 0, bh: 0, text: '' });
+  edit.markups.push(m);
+  mk = { mode: 'draw', m };
+}
+function mkMove(e) {
+  const p = toSvg(e.clientX, e.clientY), x = round1(p.x), y = round1(p.y);
+  if (mk.mode === 'draw') {
+    const m = mk.m;
+    if (m.t === 'pen') { const l = m.pts[m.pts.length - 1]; if (Math.hypot(x - l[0], y - l[1]) >= 1.2 * zk()) m.pts.push([x, y]); }
+    else if (m.pts) m.pts[1] = [x, y];
+    else { m.bw = round1(x - m.x); m.bh = round1(y - m.y); }
+  } else if (mk.mode === 'move') {
+    const dx = x - mk.x0, dy = y - mk.y0;
+    if (Math.abs(dx) + Math.abs(dy) > 0.5 * zk()) mk.moved = true;
+    edit.markups = JSON.parse(mk.orig).map(m => edit.sel.includes(m.id) ? mkShift(m, dx, dy) : m);
+  } else if (mk.mode === 'band') { mk.band.x1 = x; mk.band.y1 = y; }
+  drawPins();
+}
+function mkUp() {
+  const cur = mk; mk = null;
+  if (cur.mode === 'draw') {
+    const m = cur.m, b = mkBox(m);
+    if (Math.max(b.w, b.h) < 2 * zk()) { edit.markups = edit.markups.filter(x => x !== m); edit.undo.pop(); drawPins(); return; }
+    if (m.bw !== undefined) { m.x = round1(b.x); m.y = round1(b.y); m.bw = round1(b.w); m.bh = round1(b.h); }
+    if (m.t === 'rect' || m.t === 'ellipse') edit.sel = [m.id];
+    mkChanged();
+  } else if (cur.mode === 'move') {
+    if (cur.moved) { mkSnap(cur.orig); mkChanged(); } else { drawPins(); renderEditUi(); }
+  } else if (cur.mode === 'band') {
+    const b = cur.band, bx = { x: Math.min(b.x0, b.x1), y: Math.min(b.y0, b.y1), w: Math.abs(b.x1 - b.x0), h: Math.abs(b.y1 - b.y0) };
+    const hits = bx.w + bx.h < 2 * zk() ? [] : edit.markups.filter(m => { const k = mkBox(m); return k.x <= bx.x + bx.w && k.x + k.w >= bx.x && k.y <= bx.y + bx.h && k.y + k.h >= bx.y; }).map(m => m.id);
+    edit.sel = Array.from(new Set(edit.sel.concat(hits)));
+    drawPins(); renderEditUi();
+  }
+}
+/** The dashboard's own text pop-up (golden rule: never the browser's). */
+function mkTextSheet(title, value, done) {
+  openSheet(`<h2>${esc(title)}</h2><textarea id="mk-t" maxlength="300" placeholder="Type the text. Enter starts a new line.">${esc(value || '')}</textarea>
+    <div class="actions"><button class="dark" id="mk-ok">OK</button><button id="mk-x">Cancel</button></div>`);
+  $('mk-x').onclick = closeSheet;
+  $('mk-ok').onclick = () => { const v = $('mk-t').value.replace(/\s+$/, ''); closeSheet(); done(v); };
+  $('mk-t').focus();
+}
+function mkTextAt(x, y) {
+  mkTextSheet('Text', '', (v) => {
+    if (!v.trim()) return;
+    mkSnap();
+    const m = { id: mkId(), t: 'text', c: mkStyle.c, s: mkStyle.w, x, y, text: v };
+    edit.markups.push(m); edit.sel = [m.id]; mkChanged();
+  });
+}
+function mkEditText(id) {
+  const m = edit.markups.find(x => x.id === id);
+  if (!m) return;
+  mkTextSheet(m.t === 'text' ? 'Edit text' : 'Text in the middle', m.text, (v) => {
+    mkSnap();
+    if (m.t === 'text' && !v.trim()) { edit.markups = edit.markups.filter(x => x.id !== id); edit.sel = []; }
+    else { const t = edit.markups.find(x => x.id === id); if (t) t.text = v; }
+    mkChanged();
+  });
+}
+function mkCopy() {
+  const sel = edit.markups.filter(m => edit.sel.includes(m.id));
+  if (!sel.length) { toast('Select something first (Select tool).'); return; }
+  mkClip = cloneMk(sel); toast(sel.length + ' markup(s) copied.'); renderEditUi();
+}
+function mkPaste() {
+  if (!mkClip.length) { toast('Copy something first.'); return; }
+  mkSnap();
+  const k = 12 * zk();
+  const add = mkClip.map(m => Object.assign(mkShift(m, k, k), { id: mkId() }));
+  edit.markups = edit.markups.concat(add);
+  mkClip = cloneMk(add);
+  edit.sel = add.map(m => m.id); edit.tool = 'select';
+  mkChanged();
+}
+function mkDelete() {
+  if (!edit.sel.length) return;
+  mkSnap();
+  edit.markups = edit.markups.filter(m => !edit.sel.includes(m.id)); edit.sel = [];
+  mkChanged();
+}
+function mkUndo() {
+  const u = edit.undo.pop();
+  if (u === undefined) { toast('Nothing to undo.'); return; }
+  edit.markups = JSON.parse(u); edit.sel = [];
+  mkChanged();
+}
+/** A colour or size click: becomes the pen's, and changes whatever is selected. */
+function mkRestyle(key, val) {
+  mkStyle[key] = val; store.set('mkStyle', mkStyle);
+  const sel = edit.markups.filter(m => edit.sel.includes(m.id));
+  if (!sel.length) { renderEditUi(); return; }
+  mkSnap();
+  sel.forEach(m => { if (key === 'c') m.c = val; else m.s = val; });
+  mkChanged();
+}
+function mkBarHtml() {
+  const tools = MK_TOOLS.map(([k, l]) => `<button data-tool="${k}"${edit.tool === k ? ' class="on"' : ''}>${l}</button>`).join('');
+  const sws = MK_COLORS.map(([c, n]) => `<button class="sw${mkStyle.c === c ? ' on' : ''}" data-c="${c}" title="${n}" aria-label="${n}" style="background:${c}"></button>`).join('');
+  const sizes = [[1, 'S', 'Thin, small text'], [2, 'M', 'Medium'], [3, 'L', 'Thick, large text']].map(([v, l, t]) => `<button data-w="${v}" title="${t}"${mkStyle.w === v ? ' class="on"' : ''}>${l}</button>`).join('');
+  const one = edit.sel.length === 1 ? edit.markups.find(m => m.id === edit.sel[0]) : null;
+  const dis = (b) => b ? '' : ' disabled';
+  return `<div class="lbl">Tools</div>${tools}<div class="lbl">Colour</div><div class="sws">${sws}</div><div class="lbl">Size</div><div class="sizes">${sizes}</div>
+    <div class="lbl">${edit.markups.length} markup(s)${edit.sel.length ? ', ' + edit.sel.length + ' selected' : ''}</div>
+    ${one && ['rect', 'ellipse', 'text'].includes(one.t) ? '<button id="mk-txt" class="full">Text…</button>' : ''}<button id="mk-copy"${dis(edit.sel.length)}>Copy</button><button id="mk-paste"${dis(mkClip.length)}>Paste</button><button id="mk-del"${dis(edit.sel.length)}>Delete</button><button id="mk-undo"${dis(edit.undo.length)}>Undo</button>`;
+}
+function wireMkBar() {
+  const bar = $('mk-bar');
+  bar.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { edit.tool = b.dataset.tool; edit.armed = ''; if (edit.tool !== 'select') edit.sel = []; drawPins(); renderEditUi(); });
+  bar.querySelectorAll('[data-c]').forEach(b => b.onclick = () => mkRestyle('c', b.dataset.c));
+  bar.querySelectorAll('[data-w]').forEach(b => b.onclick = () => mkRestyle('w', +b.dataset.w));
+  if ($('mk-txt')) $('mk-txt').onclick = () => mkEditText(edit.sel[0]);
+  $('mk-copy').onclick = mkCopy; $('mk-paste').onclick = mkPaste; $('mk-del').onclick = mkDelete; $('mk-undo').onclick = mkUndo;
+}
+document.addEventListener('keydown', (e) => {
+  if (!edit || !$('modal').classList.contains('hidden')) return;
+  const a = document.activeElement;
+  if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return;
+  const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  if (mod && k === 'c') { mkCopy(); e.preventDefault(); }
+  else if (mod && k === 'v') { mkPaste(); e.preventDefault(); }
+  else if (mod && k === 'z') { mkUndo(); e.preventDefault(); }
+  else if ((k === 'delete' || k === 'backspace') && edit.sel.length) { mkDelete(); e.preventDefault(); }
+});
+
+// ---------------- Places (v0.4, decided by Fritz): add, edit, remove and bring back, from Edit Mode ----------------
+// Saved in the tracker's Stations tab at once (needs internet). Removing unticks Active, so the place's history stays.
+function afterPlaces(r) {
+  if (!r || !r.places) return;
+  data.places = r.places; store.set('data', data); broadcast(); render();
+}
+function removeBlock(code) {
+  const p = places()[code];
+  if (!p || p.type === 'Base') return 'Base can\'t be removed.';
+  if (statusOf(code) !== 'Inactive') return 'Set ' + p.name + ' Inactive first.';
+  if (live().some(q => q.state === 'Deployed' && q.place === code)) return p.name + ' still has volunteers. Move or call them back first.';
+  if (((data && data.teams) || []).some(t => t.place === code)) return p.name + ' still has a Standby Team. Remove it first.';
+  return '';
+}
+function placesSheet() {
+  const pl = places();
+  const order = { Base: 0, Station: 1, Position: 2 };
+  const codes = Object.keys(pl).sort((a, b) => ((order[pl[a].type] ?? 3) - (order[pl[b].type] ?? 3)) || a.localeCompare(b, undefined, { numeric: true }));
+  const on = codes.filter(k => pl[k].active), gone = codes.filter(k => !pl[k].active && pl[k].type !== 'Base');
+  const row = (k, btns) => `<div class="row"><span class="nm"><b>${esc(pl[k].label)}</b> ${esc(pl[k].name)}${pl[k].description ? ' <small class="muted">· ' + esc(pl[k].description) + '</small>' : ''}</span><span class="btns">${btns}</span></div>`;
+  openSheet(`<h2>Places</h2><p class="muted" style="font-size:13px">Saved in the tracker straight away (needs internet). Pins are placed on the map as usual.</p>
+    <div class="actions" style="justify-content:flex-start;margin-top:0"><button class="dark" id="pl-add">+ Add a station or position</button></div>
+    <div class="pick plist">${on.map(k => row(k, `<button data-ed="${esc(k)}">Edit</button>${pl[k].type === 'Base' ? '' : `<button data-rm="${esc(k)}">Remove</button>`}`)).join('')}</div>
+    ${gone.length ? `<h3 style="margin-top:12px">Removed places</h3><div class="pick plist">${gone.map(k => row(k, `<button data-back="${esc(k)}">Bring back</button>`)).join('')}</div>` : ''}
+    <div class="actions"><button id="pl-x">Close</button></div>`);
+  $('pl-x').onclick = closeSheet;
+  $('pl-add').onclick = () => placeForm('');
+  $('sheet').querySelectorAll('[data-ed]').forEach(b => b.onclick = () => placeForm(b.dataset.ed));
+  $('sheet').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => removePlaceFlow(b.dataset.rm));
+  $('sheet').querySelectorAll('[data-back]').forEach(b => b.onclick = async (e) => {
+    const p = pl[b.dataset.back];
+    const r = await runNow('savePlace', { isNew: true, code: p.code, type: p.type, name: p.name, label: p.label, roles: p.roles, min: p.min || '', max: p.max || '', description: p.description || '' }, 'Bring back ' + p.name, e.currentTarget);
+    afterPlaces(r);
+    if (r && edit) { edit.armed = r.code; edit.tool = 'pins'; renderEditUi(); }
+  });
+}
+function removePlaceFlow(code) {
+  const p = places()[code], why = removeBlock(code);
+  if (why) { toast(why); return; }
+  ask('Remove ' + p.name + '?', p.name + ' is taken off the list and the map. Its history stays in the tracker, and you can bring it back from Places….', 'Remove', async () => {
+    afterPlaces(await runNow('removePlace', { code }, 'Remove ' + p.name));
+  });
+}
+/** Add a place (code = blank) or change one. Base: only its description. */
+function placeForm(code) {
+  const pl = places(), p = code ? pl[code] : null, isNew = !p, base = !!p && p.type === 'Base';
+  const roles = p ? p.roles || [] : ['Team Leader', 'Assistant Team Leader'];
+  openSheet(`<h2>${isNew ? 'Add a place' : esc(p.label + ' · ' + p.name)}</h2>
+    ${isNew ? '<label>Type *</label><select id="pf-type"><option>Station</option><option>Position</option></select>' : ''}
+    ${base ? '' : `<label>Name *</label><input id="pf-name" maxlength="40" value="${esc(p ? p.name : '')}" placeholder="e.g. Station 9 or Spotter 5" autocomplete="off">
+    <label>Short label on the pin${isNew ? ' (also its code)' : ''}</label><input id="pf-label" maxlength="8" value="${esc(p ? p.label : '')}" placeholder="e.g. S9 or SP5" autocomplete="off">
+    <label class="check"><input type="checkbox" id="pf-tl"${roles.includes('Team Leader') ? ' checked' : ''}> Has a Team Leader</label>
+    <label class="check"><input type="checkbox" id="pf-atl"${roles.includes('Assistant Team Leader') ? ' checked' : ''}> Has an Assistant Team Leader</label>
+    <div style="display:flex;gap:10px"><div style="flex:1"><label>Min team size</label><input id="pf-min" type="number" min="0" value="${p && p.min ? p.min : ''}"></div>
+    <div style="flex:1"><label>Max volunteers</label><input id="pf-max" type="number" min="0" value="${p && p.max ? p.max : ''}"></div></div>`}
+    <label>Description <span class="muted">(shown after the name, e.g. "Garage Station")</span></label><input id="pf-desc" maxlength="80" value="${esc(p ? p.description || '' : '')}" autocomplete="off">
+    ${isNew ? '<p class="muted" style="font-size:12px">Only stations can be Occupied. After adding, place its pin on the map.</p>' : ''}
+    <p class="err hidden" id="pf-err"></p>
+    <div class="actions"><button class="dark" id="pf-save">${isNew ? 'Add place' : 'Save'}</button><button id="pf-x">Cancel</button></div>`);
+  if (isNew) $('pf-type').onchange = () => { const st = $('pf-type').value === 'Station'; $('pf-tl').checked = st; $('pf-atl').checked = st; };
+  $('pf-x').onclick = closeSheet;
+  $('pf-save').onclick = async (e) => {
+    const err = (m) => { $('pf-err').textContent = m; $('pf-err').classList.remove('hidden'); };
+    const d = { description: $('pf-desc').value.trim() };
+    if (!base) {
+      d.name = $('pf-name').value.trim().replace(/\s+/g, ' ');
+      if (!d.name) return err('Type a name.');
+      d.label = $('pf-label').value.trim();
+      d.roles = [$('pf-tl').checked && 'Team Leader', $('pf-atl').checked && 'Assistant Team Leader'].filter(Boolean);
+      d.min = $('pf-min').value; d.max = $('pf-max').value;
+    }
+    if (isNew) {
+      d.isNew = true; d.type = $('pf-type').value;
+      const c = (d.label || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (c === 'BASE') return err('BASE is kept for Base. Choose another short label.');
+      if (c && pl[c] && pl[c].active) return err('The short label ' + c + ' is already used by ' + pl[c].name + '.');
+      if (c) d.code = c;
+    } else d.code = code;
+    const r = await runNow('savePlace', d, isNew ? 'Add ' + d.name : 'Save ' + p.name, e.currentTarget);
+    afterPlaces(r);
+    if (r && isNew && edit) { edit.armed = r.code; edit.tool = 'pins'; renderEditUi(); }
+  };
+}
+
 /** The strip of places with no pin, and the Edit Mode bar. */
 function renderEditUi() {
   document.body.classList.toggle('editing', !!edit);
+  if (!edit) document.body.classList.remove('mktool');
   document.body.classList.toggle('armed', !!(edit && edit.armed));
   $('btn-edit').classList.toggle('on', !!edit);
   $('btn-edit').textContent = edit ? 'Leave Edit Mode' : 'Edit Mode';
   $('edit-bar').classList.toggle('hidden', !edit);
   $('strip').classList.toggle('hidden', !edit);
+  $('mk-bar').classList.toggle('hidden', !edit);
   if (!edit) return;
   const pl = places();
   const order = { Base: 0, Station: 1, Position: 2 };
@@ -1120,9 +1607,15 @@ function renderEditUi() {
   if (edit.armed && !free.includes(edit.armed)) edit.armed = '';
   $('edit-bar').innerHTML = `<b>Edit Mode${edit.target ? ': layout "' + esc(edit.target) + '"' : ": today's pins"}</b><span class="grow">${edit.armed
       ? 'Click the spot on the map for <b>' + esc(pl[edit.armed].name) + '</b> (Esc to stop).'
-      : 'Drag a place from the strip onto the map, or click it and then the spot. Drag a pin to move it; click a pin for its level.'}
+      : mkActive() ? 'Draw on the map. Markups are saved with the pins (Save and lock). Choose <b>Pins / map</b> (tools panel) to move the map or the pins again.'
+      : 'Drag a place from the strip onto the map, or click it and then the spot. Drag a pin to move it; click a pin for its level and description.'}
       ${edit.dirty ? '<span class="pend">not saved</span>' : ''}</span>
-    <button id="ed-load">Load a layout…</button><button id="ed-x">Leave</button><button class="dark" id="ed-save">Save and lock</button>`;
+    <button id="ed-places">Places…</button><button id="ed-load">Load a layout…</button><button id="ed-x">Leave</button><button class="dark" id="ed-save">Save and lock</button>`;
+  $('mk-bar').innerHTML = mkBarHtml();
+  wireMkBar();
+  document.body.classList.toggle('mktool', mkActive());
+  document.documentElement.style.setProperty('--ebh', $('edit-bar').offsetHeight + 'px');
+  $('ed-places').onclick = placesSheet;
   $('strip').innerHTML = `<span class="lbl">${free.length ? 'No pin yet (' + free.length + '):' : 'Every place has a pin.'}</span>` +
     free.map(k => `<span class="spot${edit.armed === k ? ' armed' : ''}" data-place="${esc(k)}" title="${esc(pl[k].name)}"><b>${esc(pl[k].label)}</b> ${esc(pl[k].name)}</span>`).join('');
   $('ed-load').onclick = loadFlow;
@@ -1146,7 +1639,7 @@ function wireSpot(ch) {
     ch.onpointerup = ch.onpointercancel = (ev) => {
       ch.onpointermove = ch.onpointerup = ch.onpointercancel = null;
       if (ghost) ghost.remove();
-      if (!far) { edit.armed = edit.armed === code ? '' : code; renderEditUi(); return; }
+      if (!far) { edit.armed = edit.armed === code ? '' : code; if (edit.armed) edit.tool = 'pins'; renderEditUi(); return; }
       const over = document.elementFromPoint(ev.clientX, ev.clientY);
       if (over && $('map').contains(over)) { const p = toSvg(ev.clientX, ev.clientY); placePin(code, p.x, p.y); }
       else toast('Drop it on the map.');
@@ -1195,13 +1688,17 @@ function pinEditor(code) {
   const canRemove = pl.type !== 'Base' && statusOf(code) === 'Inactive' && !busy;
   openSheet(`<h2>${esc(pl.label)} · ${esc(pl.name)}</h2><p class="muted">On ${esc(z.name)}. Level:</p>
     <div class="lvl">${lv.map(([k, t]) => `<button data-lv="${k}"${(pin.level || 'Ground') === k ? ' class="on"' : ''}>${esc(t)}</button>`).join('')}</div>
-    <div class="actions"><button id="pe-lbl">${labelShown(code) ? 'Hide its label' : 'Show its label'}</button><button id="pe-rm"${canRemove ? '' : ' disabled'}>Take pin off the map</button><button class="dark" id="pe-ok">Done</button></div>
+    <label>Description <span class="muted">(shown after the name, e.g. "Garage Station"; saved at once, needs internet)</span></label>
+    <div style="display:flex;gap:6px"><input id="pe-desc" maxlength="80" value="${esc(pl.description || '')}" autocomplete="off"><button id="pe-dsave">Save</button></div>
+    <div class="actions"><button id="pe-lbl">${labelShown(code) ? 'Hide its label' : 'Show its label'}</button><button id="pe-det">Edit place…</button><button id="pe-rm"${canRemove ? '' : ' disabled'}>Take pin off the map</button><button class="dark" id="pe-ok">Done</button></div>
     ${canRemove ? '' : `<p class="muted" style="font-size:12px">${pl.type === 'Base' ? 'Base always keeps its pin.' : 'A pin can only come off when the place is Inactive and nobody is there.'}</p>`}`);
   $('sheet').querySelectorAll('[data-lv]').forEach(b => b.onclick = () => {
     if ((pin.level || 'Ground') !== b.dataset.lv) { pin.level = b.dataset.lv; closeSheet(); markDirty(); } else closeSheet();
   });
   $('pe-ok').onclick = closeSheet;
   $('pe-lbl').onclick = () => { closeSheet(); toggleLabel(code); };
+  $('pe-det').onclick = () => placeForm(code);
+  $('pe-dsave').onclick = async (e) => { const r = await runNow('savePlace', { code, description: $('pe-desc').value.trim() }, 'Description for ' + pl.name, e.currentTarget); afterPlaces(r); };
   $('pe-rm').onclick = () => { edit.pins = edit.pins.filter(p => p.code !== code); closeSheet(); markDirty(); };
 }
 /** Load a named layout's pins onto the map (still to be saved). */
@@ -1215,8 +1712,9 @@ function loadFlow() {
   $('ld-x').onclick = closeSheet;
   $('ld-go').onclick = () => {
     const n = $('ld-n').value;
-    ask('Load "' + n + '"?', 'Replace the pins on the map with the ' + (ls[n].pins || []).length + ' pins of "' + n + '"? You still need to Save and lock.', 'Load it', () => {
+    ask('Load "' + n + '"?', 'Replace the pins and markups on the map with the ' + (ls[n].pins || []).length + ' pins and ' + (ls[n].markups || []).length + ' markups of "' + n + '"? You still need to Save and lock.', 'Load it', () => {
       edit.pins = (ls[n].pins || []).map(p => ({ code: String(p.code).toUpperCase(), x: +p.x, y: +p.y, level: p.level || 'Ground' })).filter(p => !isNaN(p.x) && !isNaN(p.y));
+      edit.markups = cloneMk(ls[n].markups); edit.sel = []; edit.undo = [];
       markDirty(); toast('Loaded "' + n + '". Check the pins, then Save and lock.');
     });
   };
@@ -1260,7 +1758,7 @@ function saveFlow() {
         if (names.some(n => n.toLowerCase() === named.toLowerCase())) return err('"' + named + '" already exists. Choose "Replace a layout I saved before" to overwrite it.');
       }
     }
-    const lines = ['Save today\'s ' + edit.pins.length + ' pin(s) and lock them.'];
+    const lines = ['Save today\'s ' + edit.pins.length + ' pin(s)' + (edit.markups.length ? ' and ' + edit.markups.length + ' markup(s)' : '') + ' and lock them.'];
     if (named) lines.push(replacing ? 'Replace the pins saved in "' + named + '" with these. The old pins of "' + named + '" are lost.' : 'Also keep them as the new layout "' + named + '".');
     openSheet(`<h2>Confirm</h2>${lines.map(l => '<p>' + esc(l) + '</p>').join('')}
       <div class="actions"><button class="${replacing ? 'amber' : 'dark'}" id="cf-go">${replacing ? 'Replace and save' : 'Save and lock'}</button><button id="cf-x">Back</button></div>`);
@@ -1273,19 +1771,20 @@ async function doSave(named, btn, onlyNamed) {
   if (!online()) { toast('Saving needs internet. Your pin changes stay on this laptop until then.'); return; }
   lockUi(true, btn);
   const pins = edit.pins.map(p => ({ code: p.code, x: round1(+p.x), y: round1(+p.y), level: p.level || 'Ground' }));
+  const markups = cloneMk(edit.markups);
   const day = DAY_PREFIX + todayYmd();
   try {
     data.layouts = data.layouts || {};
     if (!onlyNamed) {
-      await call('saveLayout', { layout: day, mapVersion: MAP_VERSION, pins });
-      data.layouts[day] = { mapVersion: MAP_VERSION, pins: pins.map(p => Object.assign({}, p)) };
+      await call('saveLayout', { layout: day, mapVersion: MAP_VERSION, pins, markups });
+      data.layouts[day] = { mapVersion: MAP_VERSION, pins: pins.map(p => Object.assign({}, p)), markups: cloneMk(markups) };
     }
     if (named) {
-      await call('saveLayout', { layout: named, mapVersion: MAP_VERSION, pins });
-      data.layouts[named] = { mapVersion: MAP_VERSION, pins: pins.map(p => Object.assign({}, p)) };
+      await call('saveLayout', { layout: named, mapVersion: MAP_VERSION, pins, markups });
+      data.layouts[named] = { mapVersion: MAP_VERSION, pins: pins.map(p => Object.assign({}, p)), markups: cloneMk(markups) };
     }
     store.set('data', data); broadcast();
-    edit = null; store.del('draft');
+    edit = null; mk = null; store.del('draft');
     lockUi(false, btn); closeSheet(); render();
     toast(onlyNamed ? 'Layout "' + named + '" saved.' : "Today's pins saved and locked" + (named ? ', and kept as "' + named + '"' : '') + '.');
   } catch (e) {
@@ -1979,7 +2478,7 @@ async function refresh(manual, first) {
 // ---------------- TV view (second screen) ----------------
 const chan = 'BroadcastChannel' in window ? new BroadcastChannel(PREFIX + 'live') : null;
 function broadcast() { if (chan) chan.postMessage({ type: 'data', ui }); }
-if (chan) chan.onmessage = (e) => { if (TV && e.data) { data = store.get('data', null); ui = store.get('ui', ui); queue = store.get('queue', queue); fixQueue(); render(); } };
+if (chan) chan.onmessage = (e) => { if (TV && e.data) { data = store.get('data', null); queue = store.get('queue', queue); fixQueue(); render(); } };
 window.addEventListener('storage', (e) => { if (TV && (e.key === PREFIX + 'data' || e.key === PREFIX + 'queue')) { data = store.get('data', null); queue = store.get('queue', queue); fixQueue(); render(); } });
 $('btn-tv').onclick = () => {
   const w = window.open(location.pathname + '?tv' + (TEST ? '&test' : ''), 'tod-tv', 'popup=yes,width=1280,height=720');
@@ -2023,6 +2522,16 @@ function guide() {
     <p><b>Legend</b>: click an item (for example Inactive or Position) to highlight those pins and bring them to the top; click it again to clear.
     <b>Aa</b> (beside the zoom buttons) shows or hides every pin's label; a place card or the pin in Edit Mode hides or shows one label.</p>
     <p><b>One action at a time per place</b>: while online, a place shows "Waiting for the tracker" until its last action is confirmed (a few seconds); other places still work.</p>
+    <p><b>Places…</b> (in Edit Mode): add a station or position, change a place's name, short label, roles, team sizes or
+    <b>description</b> (shown after its name, e.g. "Station 7 · ▼ Garage Station"), remove a place (when it is Inactive, with
+    nobody there and no Standby Team) or bring a removed one back. Clicking a pin in Edit Mode also changes its description.
+    Only stations can be Occupied; positions are Active or Inactive.</p>
+    <p><b>Markups</b> (in Edit Mode, the tools panel on the left of the map): Pen, Line, Arrow, Box and Circle (see-through, double-click or Text… to write
+    in the middle), Text (a plain textbox) and Select (click a markup, or drag a box around several; drag to move them; Copy,
+    Paste, Delete, Undo, or Ctrl+C, Ctrl+V, Delete, Ctrl+Z). Pick a colour and a size (S, M, L) first, or select a markup and click
+    a colour to change it. Choose <b>Pins / map</b> to move the map or the pins again. Markups are saved with the pins (Save and lock).
+    <b>✎</b> beside the zoom buttons hides or shows them; <b>≡</b> hides or shows the legend; <b>⊘</b> hides everything at once
+    (legend, labels, markups, pins box) and brings back exactly what was showing when pressed again.</p>
     <p><b>Edit Mode</b> (button at the top): first choose today's pins or a saved layout. Places with no pin are listed in a strip along the bottom of the map. Drag one onto the map,
     or click it and then click the spot. Drag a pin to move it; click a pin to change its level or take it off the map.
     On bleachers, end-block decks, the courtyard terrace and the planter ledge you are asked <i>On top or underneath?</i>;
@@ -2036,7 +2545,10 @@ function guide() {
     <p><b>No internet?</b> Time in and out, walk-ins, deploying, moving, calling back and statuses are saved on this laptop,
     shown at once (marked "waiting") and sent in order when online. Standby Teams and Same as yesterday need internet.
     Anything refused later is listed under Menu > Problems.</p>
-    <p><b>TV view</b>: opens a second window for the TV (map, places and alerts only, never names).</p>
+    <p><b>TV view</b>: opens a second window for the TV. It starts the same as this screen (map position, labels, legend,
+    filter, markups), then keeps its own settings: move the mouse onto the TV's top bar for its control strip (zoom, Recenter, Labels,
+    Legend, Markups, Hide everything, filter). Clicking a pin, a place or an alert on the TV opens a read-only card with the names and roles of
+    the people at that place (and of its Standby Teams waiting at Base); never sensitive details.</p>
     <p><b>No internet?</b> The dashboard keeps showing the last copy and says how old it is. It updates by itself every 30 seconds when online.</p>
     <div class="actions"><button class="dark" id="gd-ok">Got it</button></div>`);
   $('gd-ok').onclick = closeSheet;
@@ -2081,12 +2593,16 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || sheetLocked) return;
   if (!$('modal').classList.contains('hidden')) closeSheet();
   else if (edit && edit.armed) { edit.armed = ''; renderEditUi(); }
+  else if (edit && edit.sel && edit.sel.length) { edit.sel = []; drawPins(); renderEditUi(); }
   else if (legendFocus) setLegend(legendFocus);
 });
 $('btn-edit').onclick = () => edit ? leaveEdit() : enterEdit();
 $('btn-closeall').onclick = closeAllCards;
 document.querySelectorAll('.legend [data-lg]').forEach(x => x.onclick = () => setLegend(x.dataset.lg));
-$('z-lbl').onclick = () => { ui.labels = ui.labels === false; store.set('ui', ui); broadcast(); render(); };
+$('z-lbl').onclick = () => { ui.labels = ui.labels === false; saveUi(); render(); };
+$('z-leg').onclick = () => { ui.legendHidden = !ui.legendHidden; saveUi(); render(); };
+$('z-mk').onclick = () => { ui.markups = ui.markups === false; saveUi(); render(); };
+$('z-all').onclick = () => { ui.clean = !ui.clean; saveUi(); render(); };
 setInterval(() => { if (!document.hidden) refresh(false); }, POLL_MS);
 setInterval(renderHeader, 30000);
 

@@ -6,6 +6,7 @@
  * WHEN YOU CHANGE ANY DASHBOARD FILE: raise the number in VERSION below (for example to 0.2), then upload.
  * The laptop shows "A new version of the dashboard is ready" the next time it opens with internet.
  *
+ *  dashboard-0.4   15 Dec 2026 Step 3b: places and descriptions, markups, pin rings, TV view with its own settings and read-only cards.
  *  dashboard-0.3.1 15 Dec 2026 Fritz's review: pin symbols, smaller pins, labels, legend highlight, one action at a time per place, fixed card spots.
  *  dashboard-0.3   15 Dec 2026 Step 3a: Edit Mode (placing pins, levels, daily and named layouts) and up to 3 place cards.
  *  dashboard-0.2.1 14 Dec 2026 Test round 1 fixes: place pop-up, Spare ID list, Set as Standby Team, Working…, English pop-ups, pin rule.
@@ -15,7 +16,7 @@
  *  dashboard-0.1  14 Dec 2026  First version (Phase 4, Step 1: live view).
  */
 const PREFIX = /\/test\//.test(self.location.pathname) ? 'test-dashboard-' : 'dashboard-';
-const VERSION = PREFIX + '0.3.1';
+const VERSION = PREFIX + '0.4';
 const FILES = ['./', 'index.html', 'map.svg', 'manifest.webmanifest', '../logo.png', '../icon-192.png', '../icon-512.png'];
 
 self.addEventListener('install', (e) => {
