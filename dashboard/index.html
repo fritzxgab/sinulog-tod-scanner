@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1b2a5c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="../icon-192.png">
+<title>SLSCI Sinulog ToD Base</title>
+<!--
+  Sinulog Tour of Duty base dashboard (Surf Life Saving Cebu)
+  The base laptop's live view: the Basilica map with station status and head counts, counts, filters, the At Base list,
+  alerts, the selected place's lineup, and search with the sensitive-details warning. A TV view for the second screen
+  shows the map, the station summary and alerts only, never names or sensitive details.
+  Works with no internet: the last copy from the tracker is kept on the laptop and refreshed when there is internet.
+
+  HANDOVER: when the tracker moves to another Google account, change only CONFIG below (the new web app address, the test
+  web app address and the new Google Client ID), then upload this file again. The address is the scanner's address plus
+  dashboard/ (https://fritzxgab.github.io/sinulog-tod-scanner/dashboard/). TEST COPY: add ?test to the address.
+
+  v0.1  14 Dec 2026  First version (Phase 4, Step 1: live view; deploying, time in and Edit Mode come in Steps 2 and 3).
+-->
+<style>
+  :root { --navy:#1b2a5c; --dark:#121d42; --sun:linear-gradient(90deg,#fdc82e,#f78c1e 55%,#dc2828); --slate:#334155; --muted:#64748b;
+          --line:#e2e8f0; --line2:#cbd5e1; --band:#f1f5f9; --bg:#eef1f5; --amber:#fff4e0; --amberLine:#f59e0b; --amberText:#7a4a00;
+          --active:#1f9d55; --occupied:#2b6cb0; --inactive:#c62828; --base:#22201c; --position:#7b4fc9; --doctor:#0e7c86; --edit:#f2994a; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:#1e293b; font:14px/1.4 Roboto, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button { font:inherit; border:1px solid var(--line2); background:#fff; color:var(--slate); border-radius:7px; padding:7px 12px; cursor:pointer; }
+  button.dark { background:var(--slate); color:#fff; border-color:var(--slate); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  input { font:inherit; width:100%; padding:8px 10px; border:1px solid #94a3b8; border-radius:7px; }
+  .hidden { display:none !important; }
+  .muted { color:var(--muted); }
+  header { height:56px; background:var(--navy); color:#fff; display:flex; align-items:center; gap:14px; padding:0 16px; position:relative; }
+  header::after { content:''; position:absolute; left:0; right:0; bottom:-5px; height:5px; background:var(--sun); z-index:2; }
+  header img { width:36px; height:36px; border-radius:50%; background:#fff; }
+  header h1 { font-size:18px; margin:0; font-weight:600; white-space:nowrap; }
+  header .day { font-size:13px; opacity:.9; white-space:nowrap; }
+  header .grow { flex:1; }
+  .pill { padding:4px 10px; border-radius:14px; font-size:12px; white-space:nowrap; }
+  .pill.ok { background:#e7f6ee; color:#14532d; } .pill.off { background:#fde2e2; color:#7f1d1d; } .pill.warn { background:var(--amber); color:var(--amberText); }
+  .pill.dim { background:rgba(255,255,255,.12); color:#e2e8f0; }
+  #banners > div { padding:8px 16px; font-size:13px; display:flex; gap:10px; align-items:center; background:var(--amber); color:var(--amberText); border-bottom:1px solid #f3d9a6; }
+  #banners > div.test { font-weight:700; }
+  #banners button { padding:4px 10px; font-size:12px; margin-left:auto; }
+  .main { display:flex; height:calc(100vh - 61px); margin-top:5px; }
+  .main.with-banner { height:calc(100vh - 61px - var(--bh, 0px)); }
+  .col { background:#fff; padding:12px 14px; overflow:auto; }
+  .left { width:320px; border-right:1px solid var(--line); }
+  .right { width:390px; border-left:1px solid var(--line); }
+  h3 { margin:14px 0 8px; font-size:12px; text-transform:uppercase; letter-spacing:.5px; color:var(--muted); }
+  h3:first-child { margin-top:0; }
+  .cards { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .card { background:var(--band); border-radius:8px; padding:8px 10px; }
+  .card b { display:block; font-size:22px; } .card span { font-size:12px; color:var(--muted); }
+  .chip { display:inline-block; padding:4px 10px; border:1px solid var(--line2); border-radius:14px; font-size:12px; margin:0 4px 6px 0; cursor:pointer; background:#fff; }
+  .chip.on { background:var(--slate); color:#fff; border-color:var(--slate); }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 4px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .row:hover { background:var(--band); }
+  .row .nm { overflow-wrap:anywhere; }
+  .row small { color:var(--muted); text-align:right; }
+  .tag { font-size:10px; padding:1px 6px; border-radius:4px; margin-left:4px; white-space:nowrap; }
+  .tag.minor, .tag.warn { background:var(--amber); color:var(--amberText); }
+  .tag.walkin { background:#e0f2f1; color:var(--doctor); }
+  .tag.doc { background:#e0f2f1; color:var(--doctor); }
+  .alert { background:var(--amber); border-left:4px solid var(--amberLine); padding:7px 9px; margin-bottom:6px; font-size:12.5px; color:var(--amberText); cursor:pointer; }
+  .alert b { margin-right:4px; }
+  .status { display:inline-block; padding:2px 9px; border-radius:12px; font-size:12px; color:#fff; }
+  .s-Active { background:var(--active); } .s-Occupied { background:var(--occupied); } .s-Inactive { background:var(--inactive); } .s-Base { background:var(--base); }
+  table.lineup { width:100%; border-collapse:collapse; font-size:13px; }
+  table.lineup td { padding:4px 2px; border-bottom:1px solid var(--band); vertical-align:top; }
+  table.lineup td:first-child { color:var(--muted); width:120px; }
+  .places td { padding:5px 4px; border-bottom:1px solid var(--band); font-size:12.5px; cursor:pointer; }
+  .places tr:hover td { background:var(--band); }
+  .mapwrap { flex:1; position:relative; background:#e5e7eb; overflow:hidden; }
+  #map { position:absolute; inset:0; cursor:grab; touch-action:none; }
+  #map.drag { cursor:grabbing; }
+  #map svg { width:100%; height:100%; display:block; }
+  .float { position:absolute; background:#fff; border-radius:8px; box-shadow:0 1px 4px rgba(0,0,0,.2); padding:6px; font-size:12px; }
+  .zoom { top:12px; right:12px; display:flex; flex-direction:column; gap:4px; }
+  .zoom button { width:38px; padding:6px 0; font-size:16px; }
+  #recenter { position:absolute; top:12px; left:50%; transform:translateX(-50%); background:var(--slate); color:#fff; border:0; box-shadow:0 1px 4px rgba(0,0,0,.3); }
+  .legend { bottom:12px; left:12px; display:flex; flex-wrap:wrap; gap:10px; max-width:calc(100% - 24px); }
+  .dot { display:inline-block; width:11px; height:11px; border-radius:50%; vertical-align:-1px; margin-right:4px; }
+  .layoutbox { bottom:12px; right:12px; color:var(--muted); }
+  #nopins { top:60px; left:50%; transform:translateX(-50%); padding:10px 14px; font-size:13px; max-width:420px; text-align:center; }
+  .sens { background:var(--amber); border:1px solid #f3d9a6; border-radius:8px; padding:9px; margin-top:8px; font-size:13px; }
+  .modal { position:fixed; inset:0; background:rgba(15,23,42,.55); z-index:20; display:flex; align-items:center; justify-content:center; }
+  .sheet { background:#fff; width:min(520px, 92vw); max-height:88vh; overflow:auto; border-radius:12px; padding:18px; }
+  .sheet h2 { margin:0 0 10px; font-size:18px; }
+  .sheet .actions { display:flex; gap:8px; justify-content:flex-end; margin-top:14px; flex-wrap:wrap; }
+  #gate { max-width:480px; margin:60px auto; text-align:center; background:#fff; border-radius:12px; padding:28px; }
+  .err { color:var(--amberText); background:var(--amber); padding:8px 10px; border-radius:8px; margin-top:8px; font-size:13px; }
+  #menu { position:absolute; top:52px; right:12px; z-index:10; background:#fff; border:1px solid var(--line2); border-radius:8px; box-shadow:0 4px 14px rgba(0,0,0,.18); padding:6px; display:flex; flex-direction:column; gap:4px; min-width:220px; }
+  #menu button { text-align:left; border:0; }
+  #menu button:hover { background:var(--band); }
+  /* TV view: big map, summary, alerts; never names or sensitive details */
+  body.tv header { height:64px; } body.tv header h1 { font-size:24px; }
+  body.tv .left { display:none; }
+  body.tv .right { width:520px; font-size:17px; }
+  body.tv .places td { font-size:17px; padding:8px 6px; }
+  body.tv .alert { font-size:17px; }
+  body.tv .zoom, body.tv #recenter { display:none; }
+  body.tv .tvhide { display:none !important; }
+  body:not(.tv) .tvonly { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <img src="../logo.png" alt="SLSCI">
+  <h1 id="title">SLSCI Sinulog ToD</h1>
+  <span class="day" id="day"></span>
+  <span class="grow"></span>
+  <span class="pill" id="net"></span>
+  <span class="pill warn hidden tvhide" id="waiting"></span>
+  <span class="pill dim tvhide" id="job"></span>
+  <button class="tvhide" id="btn-tv">Open TV view</button>
+  <button class="tvhide" id="btn-edit" disabled title="Edit Mode comes in Step 3">Edit Mode</button>
+  <button class="tvhide" id="btn-menu">Menu</button>
+  <span class="tvonly pill dim" id="tv-clock"></span>
+</header>
+<div id="menu" class="hidden">
+  <button id="m-sync">Refresh now</button>
+  <button id="m-guide">How this works</button>
+  <button id="m-signout">Sign out</button>
+  <button id="m-erase">Erase this laptop's copy</button>
+  <div class="muted" id="m-about" style="padding:6px 8px;font-size:12px"></div>
+</div>
+<div id="banners"></div>
+
+<div id="gate" class="hidden">
+  <img src="../logo.png" alt="Surf Life Saving Cebu" width="110" height="110">
+  <h2 id="gate-title">Sign in</h2>
+  <p id="gate-text">Officers only. Sign in once with internet; after that the dashboard also works with no internet.</p>
+  <div id="gbtn" style="display:flex;justify-content:center;margin:16px 0"></div>
+  <p class="err hidden" id="gate-err"></p>
+</div>
+
+<div class="main hidden" id="app">
+  <div class="col left">
+    <h3>Counts</h3>
+    <div class="cards" id="counts"></div>
+    <h3>Filter <span class="muted" style="text-transform:none;letter-spacing:0">(list and map)</span></h3>
+    <div id="chips"></div>
+    <h3 id="base-title">At Base</h3>
+    <div id="base-list"></div>
+    <h3 id="standby-title">On standby</h3>
+    <div id="standby-list"></div>
+  </div>
+
+  <div class="mapwrap">
+    <div id="map"></div>
+    <button id="recenter" class="hidden">Recenter</button>
+    <div class="float zoom"><button id="z-in" aria-label="Zoom in">+</button><button id="z-out" aria-label="Zoom out">−</button></div>
+    <div class="float hidden" id="nopins"></div>
+    <div class="float legend">
+      <span><i class="dot" style="background:var(--active)"></i>Active</span><span><i class="dot" style="background:var(--occupied)"></i>Occupied</span>
+      <span><i class="dot" style="background:var(--inactive)"></i>Inactive</span><span><i class="dot" style="background:var(--position)"></i>Position</span>
+      <span><i class="dot" style="background:var(--base)"></i>Base</span><span><i class="dot" style="background:var(--doctor)"></i>Doctor there</span>
+      <span>Dashed = no one yet</span><span>▲ on top · ▼ under or inside</span>
+    </div>
+    <div class="float layoutbox" id="layoutbox"></div>
+  </div>
+
+  <div class="col right">
+    <h3>Alerts <span id="alert-count"></span></h3>
+    <div id="alerts"></div>
+    <div id="selected"></div>
+    <h3>Places</h3>
+    <table class="places" style="width:100%;border-collapse:collapse" id="places"></table>
+    <div class="tvhide">
+      <h3>Search</h3>
+      <input id="q" placeholder="ID or name" autocomplete="off">
+      <div id="results"></div>
+      <div class="muted" style="font-size:12px;margin-top:6px">Opens a safe card. Show more details warns first and is logged. Never shown on the TV.</div>
+    </div>
+  </div>
+</div>
+
+<div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
+
+<script>
+'use strict';
+// ---------------- CONFIG (change only these lines at handover; same values as the scanner) ----------------
+const CONFIG = {
+  WEB_APP_TEST: '',
+  WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
+  CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
+};
+const APP_VERSION = '0.1';
+const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);
+const TV = /[?&]tv\b/.test(location.search);
+const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
+const PREFIX = TEST ? 'dashtest.' : 'dash.';
+const TZ = 'Asia/Manila';
+const POLL_MS = 30000, BOOT_MS = 15 * 60000, STALE_MS = 3 * 60000;
+const MAP_VERSION = '1.1';
+if (TV) document.body.classList.add('tv');
+
+// ---------------- Storage (everything stays on this laptop) ----------------
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(PREFIX + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(PREFIX + k, JSON.stringify(v)); } catch (e) { toast('Laptop storage is full.'); } },
+  del(k) { localStorage.removeItem(PREFIX + k); }
+};
+let auth = store.get('auth', null), session = store.get('session', null), data = store.get('data', null);
+let queue = store.get('queue', { views: [] });
+let ui = store.get('ui', { filter: 'all', layout: '' });
+let dev = store.get('dev', null);
+if (!dev) { dev = { code: Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, 'X') }; store.set('dev', dev); }
+const devName = () => 'Base laptop (' + dev.code + ')';
+
+// ---------------- Helpers ----------------
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const ymd = (t) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t));
+const hhmm = (t) => new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }).format(new Date(t));
+const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' day(s) ago'; };
+let toastTimer;
+function toast(msg) {
+  let t = $('toast');
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#121d42;color:#fff;padding:10px 14px;border-radius:10px;z-index:30;max-width:90%;font-size:14px'; document.body.appendChild(t); }
+  t.textContent = msg; t.style.display = 'block'; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = 'none', 3500);
+}
+function openSheet(html) { $('sheet').innerHTML = html; $('modal').classList.remove('hidden'); }
+function closeSheet() { $('modal').classList.add('hidden'); $('sheet').innerHTML = ''; }
+$('modal').addEventListener('click', (e) => { if (e.target === $('modal')) closeSheet(); });
+
+// ---------------- People and places ----------------
+let byId = {};
+function rebuild() { byId = {}; ((data && data.roster) || []).forEach(p => byId[p.id] = p); }
+const person = (id) => byId[id] || { id, name: nameFor(id), category: /^@TEST-/.test(id) ? 'TEST' : '' };
+function nameFor(id) {
+  const p = ((data && data.people) || []).find(x => x.id === id);
+  return (p && p.name) || id;
+}
+const FILTERS = [['all', 'All'], ['doctor', 'Doctors'], ['nurse', 'Nurses'], ['student', 'Student Nurses'], ['allied', 'Allied Health'], ['others', 'Others']];
+function groupOf(cat) {
+  if (cat === 'Doctor') return 'doctor';
+  if (cat === 'Registered Nurse' || /^Nursing Graduate/.test(cat || '')) return 'nurse';
+  if (cat === 'Student Nurse') return 'student';
+  if (cat === 'Allied Health') return 'allied';
+  return 'others';
+}
+const passes = (id) => ui.filter === 'all' || groupOf(person(id).category) === ui.filter;
+const live = () => ((data && data.people) || []).filter(p => p.state !== 'Timed Out');
+const places = () => (data && data.places) || {};
+const boardOf = (code) => ((data && data.board) || []).find(b => b.code === code);
+const statusOf = (code) => { const b = boardOf(code); return b ? b.status : (places()[code] && places()[code].type === 'Base' ? 'Base' : 'Inactive'); };
+const isToday = () => data && data.date === ymd(Date.now());
+function currentLayout() {
+  const ls = (data && data.layouts) || {};
+  const names = Object.keys(ls);
+  if (!names.length) return null;
+  const name = names.indexOf(ui.layout) !== -1 ? ui.layout : names[0];
+  return { name, pins: ls[name].pins || [], mapVersion: ls[name].mapVersion };
+}
+function dutyDayLabel() {
+  if (!data) return '';
+  const days = (data.dutyDays || []).filter(d => !d.test);
+  const i = days.findIndex(d => d.ymd === data.date);
+  const d = (data.dutyDays || []).find(x => x.ymd === data.date);
+  const date = new Date(data.date + 'T12:00:00+08:00').toLocaleDateString('en-PH', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' });
+  return (i !== -1 ? 'Day ' + (i + 1) + ' · ' : d && d.test ? 'TEST day · ' : 'Not a duty day · ') + date + (d && d.name ? ' · ' + d.name : '');
+}
+
+// ---------------- Map ----------------
+let svg = null, core = { x: 182, y: 90, w: 445, h: 600 }, vb = null, pinLayer = null;
+async function loadMap() {
+  const txt = await (await fetch('map.svg')).text();
+  $('map').innerHTML = txt;
+  svg = $('map').querySelector('svg');
+  const c = (svg.getAttribute('data-core') || '').split(/\s+/).map(Number);
+  if (c.length === 4 && c.every(n => !isNaN(n))) core = { x: c[0], y: c[1], w: c[2], h: c[3] };
+  vb = Object.assign({}, core);
+  svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  pinLayer = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  pinLayer.id = 'pins';
+  svg.appendChild(pinLayer);
+  applyVb();
+  wirePanZoom();
+}
+function applyVb() {
+  if (!svg) return;
+  svg.setAttribute('viewBox', [vb.x, vb.y, vb.w, vb.h].map(n => n.toFixed(1)).join(' '));
+  const off = Math.abs(vb.x - core.x) > 1 || Math.abs(vb.y - core.y) > 1 || Math.abs(vb.w - core.w) > 1;
+  $('recenter').classList.toggle('hidden', !off);
+  drawPins();
+}
+function recenter() { vb = Object.assign({}, core); applyVb(); }
+function zoomAt(f, cx, cy) {
+  const w = Math.min(Math.max(vb.w * f, 60), 1500), k = w / vb.w;
+  vb = { x: cx - (cx - vb.x) * k, y: cy - (cy - vb.y) * k, w, h: vb.h * k };
+  applyVb();
+}
+function toSvg(clientX, clientY) {
+  const pt = svg.createSVGPoint(); pt.x = clientX; pt.y = clientY;
+  return pt.matrixTransform(svg.getScreenCTM().inverse());
+}
+function wirePanZoom() {
+  const el = $('map');
+  const pts = new Map();
+  let last = null, moved = 0;
+  el.addEventListener('wheel', (e) => { e.preventDefault(); const p = toSvg(e.clientX, e.clientY); zoomAt(e.deltaY > 0 ? 1.15 : 1 / 1.15, p.x, p.y); }, { passive: false });
+  el.addEventListener('pointerdown', (e) => { el.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); last = null; moved = 0; el.classList.add('drag'); });
+  el.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return;
+    const prev = pts.get(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 1) {
+      const a = toSvg(prev.x, prev.y), b = toSvg(e.clientX, e.clientY);
+      moved += Math.abs(e.clientX - prev.x) + Math.abs(e.clientY - prev.y);
+      if (moved > 3) { vb.x -= b.x - a.x; vb.y -= b.y - a.y; applyVb(); }
+    } else if (pts.size === 2) {
+      const [p1, p2] = [...pts.values()];
+      const d = Math.hypot(p1.x - p2.x, p1.y - p2.y);
+      if (last) { const m = toSvg((p1.x + p2.x) / 2, (p1.y + p2.y) / 2); zoomAt(last / d, m.x, m.y); }
+      last = d; moved = 99;
+    }
+  });
+  const up = (e) => { pts.delete(e.pointerId); if (!pts.size) el.classList.remove('drag'); last = null; };
+  el.addEventListener('pointerup', (e) => {
+    const wasTap = moved < 4 && pts.size === 1;
+    up(e);
+    if (wasTap) { const pin = e.target.closest && e.target.closest('[data-code]'); if (pin && !TV) select(pin.dataset.code); }
+  });
+  el.addEventListener('pointercancel', up);
+  $('z-in').onclick = () => zoomAt(1 / 1.3, vb.x + vb.w / 2, vb.y + vb.h / 2);
+  $('z-out').onclick = () => zoomAt(1.3, vb.x + vb.w / 2, vb.y + vb.h / 2);
+  $('recenter').onclick = recenter;
+}
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs, parent, text) {
+  const n = document.createElementNS(NS, tag);
+  Object.keys(attrs).forEach(k => n.setAttribute(k, attrs[k]));
+  if (text != null) n.textContent = text;
+  if (parent) parent.appendChild(n);
+  return n;
+}
+const COLOR = { Active: '#1f9d55', Occupied: '#2b6cb0', Inactive: '#c62828', Base: '#22201c' };
+let selected = '';
+function drawPins() {
+  if (!pinLayer) return;
+  pinLayer.innerHTML = '';
+  const lay = currentLayout();
+  const pl = places();
+  const s = Math.max(vb.w / core.w, 0.25);          // pins keep their size on screen as you zoom
+  const r = 13 * s;
+  let placed = 0;
+  ((lay && lay.pins) || []).forEach(pin => {
+    const p = pl[String(pin.code).toUpperCase()];
+    if (!p || !p.active || isNaN(+pin.x) || isNaN(+pin.y)) return;
+    placed++;
+    const x = +pin.x, y = +pin.y;
+    const status = statusOf(p.code);
+    const b = boardOf(p.code) || { alerts: [], deployed: 0 };
+    const here = live().filter(q => p.type === 'Base' ? q.state === 'At Base (Deployable)' : q.state === 'Deployed' && q.place === p.code);
+    const count = here.filter(q => passes(q.id)).length;
+    const g = el('g', { 'data-code': p.code, style: 'cursor:pointer' }, pinLayer);
+    if (selected === p.code && !TV) el('circle', { cx: x, cy: y, r: r * 1.55, fill: 'none', stroke: '#334155', 'stroke-width': 2.2 * s, 'stroke-dasharray': (3 * s) + ' ' + (2 * s) }, g);
+    const empty = status === 'Active' && p.type !== 'Base' && !b.deployed;
+    if (p.type === 'Base') {
+      el('rect', { x: x - r * 1.7, y: y - r * 0.85, width: r * 3.4, height: r * 1.7, rx: 3 * s, fill: COLOR.Base, stroke: '#fff', 'stroke-width': 1.6 * s }, g);
+    } else if (p.type === 'Position') {
+      el('circle', { cx: x, cy: y, r, fill: '#7b4fc9', stroke: COLOR[status] || '#fff', 'stroke-width': 3 * s, 'stroke-dasharray': empty ? (4 * s) + ' ' + (3 * s) : 'none' }, g);
+    } else {
+      el('circle', { cx: x, cy: y, r, fill: COLOR[status] || COLOR.Inactive, stroke: '#fff', 'stroke-width': (empty ? 2.4 : 1.6) * s, 'stroke-dasharray': empty ? (4 * s) + ' ' + (3 * s) : 'none' }, g);
+    }
+    el('text', { x, y: y + 3.6 * s, 'font-size': (p.label.length > 3 ? 7.5 : 9.5) * s, 'text-anchor': 'middle', fill: '#fff', 'font-weight': 'bold', 'pointer-events': 'none' }, g, p.label);
+    if (status !== 'Inactive' || count) {
+      const bx = x + r * (p.type === 'Base' ? 1.7 : 0.85), by = y - r * 0.85;
+      el('circle', { cx: bx, cy: by, r: 6.5 * s, fill: '#fff', stroke: '#000', 'stroke-width': 0.8 * s }, g);
+      el('text', { x: bx, y: by + 2.6 * s, 'font-size': 7.5 * s, 'text-anchor': 'middle', 'font-weight': 'bold', 'pointer-events': 'none' }, g, String(count));
+    }
+    if (here.some(q => person(q.id).category === 'Doctor')) {
+      const dx = x - r * 0.85, dy = y + r * 0.85;
+      el('circle', { cx: dx, cy: dy, r: 5.5 * s, fill: '#0e7c86' }, g);
+      el('path', { d: `M${dx - 3 * s} ${dy}h${6 * s}M${dx} ${dy - 3 * s}v${6 * s}`, stroke: '#fff', 'stroke-width': 1.8 * s }, g);
+    }
+    if (pin.level === 'Upper' || pin.level === 'Under') {
+      el('text', { x: x + r * 1.05, y: y + r * 1.4, 'font-size': 11 * s, 'text-anchor': 'middle', fill: '#111', 'font-weight': 'bold', 'pointer-events': 'none' }, g, pin.level === 'Upper' ? '▲' : '▼');
+    }
+    if (b.alerts && b.alerts.length && !TV) el('circle', { cx: x - r * 0.85, cy: y - r * 0.85, r: 3.6 * s, fill: '#f59e0b', stroke: '#fff', 'stroke-width': 0.8 * s }, g);
+  });
+  const nopins = $('nopins');
+  if (!placed) {
+    nopins.innerHTML = '<b>No pins on the map yet.</b><br>Pins are placed in Edit Mode (coming in Step 3). Until then, use the Places list' + (TV ? '.' : ' on the right.');
+    nopins.classList.remove('hidden');
+  } else nopins.classList.add('hidden');
+  $('layoutbox').textContent = lay ? 'Layout: ' + lay.name + ' · map v' + MAP_VERSION : 'No saved layout · map v' + MAP_VERSION;
+}
+
+// ---------------- Panels ----------------
+function renderCounts() {
+  const L = live();
+  const f = (q) => passes(q.id);
+  const pl = places();
+  const nonBase = Object.keys(pl).filter(k => pl[k].active && pl[k].type !== 'Base');
+  const activeN = nonBase.filter(k => ['Active', 'Occupied'].indexOf(statusOf(k)) !== -1).length;
+  const cards = [
+    [L.filter(f).length, 'On duty'],
+    [L.filter(q => q.state === 'Deployed' && f(q)).length, 'Deployed'],
+    [L.filter(q => q.state === 'At Base (Deployable)' && f(q)).length, 'At Base · deployable'],
+    [L.filter(q => q.state === 'On Standby' && f(q)).length, 'At Base · on standby'],
+    [L.filter(q => person(q.id).category === 'Doctor').length, 'Doctors on duty'],
+    [activeN + ' / ' + nonBase.length, 'Places active']
+  ];
+  $('counts').innerHTML = cards.map(c => `<div class="card"><b>${esc(c[0])}</b><span>${esc(c[1])}</span></div>`).join('');
+  $('chips').innerHTML = FILTERS.map(([k, l]) => {
+    const n = k === 'all' ? L.length : L.filter(q => groupOf(person(q.id).category) === k).length;
+    return `<span class="chip${ui.filter === k ? ' on' : ''}" data-f="${k}">${l} ${n}</span>`;
+  }).join('');
+  $('chips').querySelectorAll('[data-f]').forEach(c => c.onclick = () => { ui.filter = c.dataset.f; store.set('ui', ui); render(); });
+  const row = (q, right) => {
+    const p = person(q.id);
+    return `<div class="row" data-id="${esc(q.id)}"><span class="nm">${esc(p.name || q.name)}${p.minor === 'Yes' ? '<span class="tag minor">Minor</span>' : ''}${/^Walk-in/.test(p.type || '') ? '<span class="tag walkin">Walk-in</span>' : ''}${p.clearance && !/^Cleared/.test(p.clearance) ? '<span class="tag warn">Not cleared</span>' : ''}</span><small>${esc(right)}</small></div>`;
+  };
+  const base = L.filter(q => q.state === 'At Base (Deployable)' && f(q)).sort((a, b) => (person(a.id).name || '').localeCompare(person(b.id).name || ''));
+  $('base-title').textContent = 'At Base (' + base.length + ')';
+  $('base-list').innerHTML = base.map(q => row(q, person(q.id).category || '')).join('') || '<div class="muted">Nobody at Base' + (ui.filter !== 'all' ? ' in this filter' : '') + '.</div>';
+  const teams = {}; ((data && data.teams) || []).forEach(t => teams[t.id] = t);
+  const sb = L.filter(q => q.state === 'On Standby' && f(q));
+  $('standby-title').textContent = 'On standby (' + sb.length + ')';
+  $('standby-list').innerHTML = sb.map(q => row(q, (teams[q.team] || {}).label || '')).join('') || '<div class="muted">No Standby Teams yet.</div>';
+  document.querySelectorAll('.left [data-id]').forEach(r => r.onclick = () => personCard(r.dataset.id));
+}
+function renderAlerts() {
+  const list = [];
+  ((data && data.board) || []).forEach(b => (b.alerts || []).forEach(a => list.push([b.code, b.label || b.code, a])));
+  $('alert-count').textContent = list.length ? '(' + list.length + ')' : '';
+  $('alerts').innerHTML = list.length ? list.map(a => `<div class="alert" data-code="${esc(a[0])}"><b>${esc(a[1])}</b>${esc(a[2])}</div>`).join('')
+    : '<div class="muted">No alerts.</div>';
+  if (!TV) $('alerts').querySelectorAll('[data-code]').forEach(x => x.onclick = () => select(x.dataset.code));
+}
+function renderPlaces() {
+  const pl = places();
+  const order = { Base: 0, Station: 1, Position: 2 };
+  const codes = Object.keys(pl).filter(k => pl[k].active).sort((a, b) => (order[pl[a].type] - order[pl[b].type]) || a.localeCompare(b, undefined, { numeric: true }));
+  $('places').innerHTML = '<tr><td class="muted">Place</td><td class="muted">Status</td><td class="muted" style="text-align:right">Here</td><td class="muted" style="text-align:right">Standby</td></tr>' +
+    codes.map(k => {
+      const b = boardOf(k) || { deployed: 0, standbyTeams: [], max: 0 };
+      const st = statusOf(k);
+      const here = pl[k].type === 'Base' ? b.deployed : (b.deployed + (b.max ? ' / ' + b.max : ''));
+      const alert = (b.alerts || []).length ? ' <span class="tag warn">' + b.alerts.length + '</span>' : '';
+      return `<tr data-code="${esc(k)}"><td><b>${esc(pl[k].label)}</b> <span class="muted">${esc(pl[k].name)}</span>${alert}</td>
+        <td><span class="status s-${esc(st)}">${esc(st)}</span></td><td style="text-align:right">${esc(here)}</td>
+        <td style="text-align:right">${(b.standbyTeams || []).length || ''}</td></tr>`;
+    }).join('');
+  if (!TV) $('places').querySelectorAll('[data-code]').forEach(r => r.onclick = () => select(r.dataset.code));
+}
+function select(code) { selected = selected === code ? '' : code; renderSelected(); drawPins(); }
+function renderSelected() {
+  const box = $('selected');
+  const p = places()[selected];
+  if (!selected || !p || TV) { box.innerHTML = ''; return; }
+  const b = boardOf(selected) || { teamLeader: [], assistant: [], members: [], standbyTeams: [], alerts: [], deployed: 0 };
+  const st = statusOf(selected);
+  const lines = [];
+  if (p.roles.indexOf('Team Leader') !== -1) lines.push(['Team Leader', b.teamLeader.join(', ') || '—']);
+  if (p.roles.indexOf('Assistant Team Leader') !== -1) lines.push(['Asst. Team Leader', b.assistant.join(', ') || '—']);
+  const here = live().filter(q => q.state === 'Deployed' && q.place === selected && q.role !== 'Team Leader' && q.role !== 'Assistant Team Leader');
+  const members = p.type === 'Base' ? live().filter(q => q.state === 'At Base (Deployable)') : here;
+  members.forEach(q => lines.push([p.type === 'Base' ? 'At Base' : q.role || 'Member',
+    esc(person(q.id).name || q.name) + (person(q.id).category === 'Doctor' ? ' <span class="tag doc">Doctor</span>' : ''), true]));
+  const pills = [`<span class="status s-${esc(st)}">${esc(st)}</span>`];
+  if (p.type !== 'Base') pills.push(`<span class="pill" style="background:var(--band)">${b.deployed}${p.max ? ' of ' + p.max + ' max' : ''}${p.min ? ' · min ' + p.min : ''}</span>`);
+  if (p.chairs) pills.push(`<span class="pill" style="background:var(--band)">Chairs ${b.chairsUsed || 0}/${p.chairs}</span>`);
+  if (p.beds) pills.push(`<span class="pill" style="background:var(--band)">Beds ${b.bedsUsed || 0}/${p.beds}</span>`);
+  box.innerHTML = `<h3>Selected: ${esc(p.name)}</h3><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${pills.join('')}</div>
+    ${b.occupied ? '<div class="muted" style="margin-bottom:6px">' + esc(b.occupied) + '</div>' : ''}
+    <table class="lineup">${lines.map(l => `<tr><td>${esc(l[0])}</td><td>${l[2] ? l[1] : esc(l[1])}</td></tr>`).join('') || '<tr><td colspan="2" class="muted">Nobody here.</td></tr>'}</table>
+    ${(b.standbyTeams || []).map(t => `<div style="margin-top:6px;font-size:13px"><b>${esc(t.text.split(':')[0])}</b>:${esc(t.text.split(':').slice(1).join(':'))}</div>`).join('')}
+    <div class="muted" style="font-size:12px;margin-top:8px">Deploying, Swap, Call back and status changes come in Step 2.</div>`;
+}
+function renderSearch() {
+  const q = $('q').value.trim().toLowerCase();
+  if (q.length < 2) { $('results').innerHTML = ''; return; }
+  const list = Object.values(byId).filter(p => p.type !== 'Spare ID' && p.type !== 'Spare Card')
+    .filter(p => (p.name + ' ' + p.id + ' ' + (p.nickname || '')).toLowerCase().includes(q))
+    .sort((a, b) => a.name.localeCompare(b.name)).slice(0, 30);
+  $('results').innerHTML = list.map(p => `<div class="row" data-id="${esc(p.id)}"><span class="nm">${esc(p.name)}</span><small>${esc(p.id)}</small></div>`).join('')
+    || '<div class="muted" style="margin-top:6px">No match.</div>';
+  $('results').querySelectorAll('[data-id]').forEach(r => r.onclick = () => personCard(r.dataset.id));
+}
+$('q').oninput = renderSearch;
+
+/** The safe card: ID, name, title, status, place. Sensitive details only after a warning, and every view is logged. */
+function personCard(id) {
+  const p = person(id);
+  const q = ((data && data.people) || []).find(x => x.id === id);
+  const pl = q && q.place ? places()[q.place] : null;
+  const state = !q ? 'Not timed in today' : q.state === 'Timed Out' ? 'Timed out today' : q.state;
+  openSheet(`<h2>${esc(p.name || id)}</h2>
+    <table class="lineup"><tr><td>ID</td><td>${esc(id)}</td></tr><tr><td>Title</td><td>${esc(p.category || '—')}</td></tr>
+    <tr><td>Clearance</td><td>${esc(p.clearance || '—')}</td></tr><tr><td>Status</td><td>${esc(state)}${q && q.timeIn ? ' · in at ' + hhmm(q.timeIn) : ''}</td></tr>
+    <tr><td>Place</td><td>${esc(pl ? pl.name + (q.role ? ' · ' + q.role : '') : q && q.state === 'On Standby' ? ((data.teams || []).find(t => t.id === q.team) || {}).label || 'Standby' : '—')}</td></tr></table>
+    <div>${p.minor === 'Yes' ? '<span class="tag minor">Minor</span>' : ''}</div>
+    <div id="pc-sens"></div>
+    <div class="actions"><button id="pc-show">Show more details</button><button class="dark" id="pc-x">Close</button></div>`);
+  $('pc-x').onclick = closeSheet;
+  $('pc-show').onclick = () => {
+    if (!confirm('Sensitive details (health and emergency contact) will be shown, and this view is recorded in the tracker. Make sure this screen is not on the TV or seen by others. Continue?')) return;
+    queue.views.push({ viewId: 'V-' + dev.code + '-' + uid(), id, time: new Date().toISOString() }); store.set('queue', queue); soon();
+    $('pc-sens').innerHTML = `<div class="sens"><b>Allergies:</b> ${esc(p.allergies || '—')}<br><b>Conditions:</b> ${esc(p.conditions || '—')}<br>
+      <b>Disabilities:</b> ${esc(p.disabilities || '—')}<br><b>Medication:</b> ${esc(p.medication || '—')}<br>
+      <b>Emergency contact:</b> ${esc(p.emergencyName || '—')}${p.emergencyRelationship ? ' (' + esc(p.emergencyRelationship) + ')' : ''} · ${esc(p.emergencyPhone || '—')}<br>
+      <b>Mobile:</b> ${esc(p.mobile || '—')}</div>`;
+    $('pc-show').classList.add('hidden');
+  };
+}
+
+// ---------------- Header and banners ----------------
+let refreshing = false, lastError = '', updateWorker = null;
+function renderHeader() {
+  const t = (TEST ? 'TEST · ' : '') + 'SLSCI Sinulog ToD' + (data && data.dutyYear ? ' ' + data.dutyYear : '') + (TV ? ' · Base' : ' · Base dashboard');
+  $('title').textContent = t; document.title = t;
+  $('day').textContent = dutyDayLabel();
+  const fresh = data && data.fetchedAt && Date.now() - data.fetchedAt < STALE_MS;
+  $('net').className = 'pill ' + (!navigator.onLine ? 'off' : fresh ? 'ok' : 'warn');
+  $('net').textContent = (!navigator.onLine ? 'Offline' : refreshing ? 'Updating…' : 'Online') + (data && data.fetchedAt ? ' · updated ' + hhmm(data.fetchedAt) : '');
+  const n = queue.views.length;
+  $('waiting').textContent = n + ' waiting to upload'; $('waiting').classList.toggle('hidden', !n);
+  $('job').textContent = data && data.lastJob ? 'Background job ' + hhmm(data.lastJob) : 'Background job: no run yet';
+  $('tv-clock').textContent = hhmm(Date.now());
+  const b = [];
+  if (TEST) b.push('<div class="test">TEST COPY: this dashboard talks to the test tracker only.</div>');
+  if (updateWorker && !TV) b.push('<div>A new version of the dashboard is ready.<button id="bn-upd">Update now</button></div>');
+  if (data && !isToday()) b.push('<div>This is the copy from ' + esc(data.date) + '. Connect to the internet to load today.</div>');
+  else if (data && data.fetchedAt && Date.now() - data.fetchedAt > STALE_MS) b.push('<div>Last updated ' + ago(data.fetchedAt) + '. ' + (navigator.onLine ? 'Trying again…' : 'No internet: showing the last copy.') + '</div>');
+  if (lastError && !TV) b.push('<div>' + esc(lastError) + (lastError.indexOf('Sign in') !== -1 ? '<button id="bn-si">Sign in</button>' : '') + '</div>');
+  $('banners').innerHTML = b.join('');
+  document.documentElement.style.setProperty('--bh', $('banners').offsetHeight + 'px');
+  $('app').classList.toggle('with-banner', b.length > 0);
+  if ($('bn-upd')) $('bn-upd').onclick = () => updateWorker.postMessage('skip');
+  if ($('bn-si')) $('bn-si').onclick = askSignIn;
+  $('m-about').textContent = 'Dashboard v' + APP_VERSION + ' · ' + devName() + (auth && auth.email ? ' · ' + auth.email : '') + (data && data.version ? ' · tracker v' + data.version : '');
+}
+function render() {
+  rebuild();
+  renderHeader();
+  if (!data) return;
+  if (!TV) renderCounts();
+  renderAlerts();
+  renderPlaces();
+  renderSelected();
+  drawPins();
+}
+
+// ---------------- Google sign-in (same as the scanner) ----------------
+let gisReady = null;
+function loadGIS() {
+  if (gisReady) return gisReady;
+  gisReady = new Promise((res, rej) => {
+    if (window.google && google.accounts && google.accounts.id) return res();
+    const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+    s.onload = () => res(); s.onerror = () => { gisReady = null; rej(new Error('Google sign-in needs internet.')); };
+    document.head.appendChild(s);
+  }).then(() => {
+    google.accounts.id.initialize({ client_id: CONFIG.CLIENT_ID, callback: onCredential, auto_select: true,
+      cancel_on_tap_outside: false, use_fedcm_for_prompt: true, itp_support: true });
+  });
+  return gisReady;
+}
+function onCredential(resp) {
+  try {
+    const part = resp.credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const p = JSON.parse(decodeURIComponent(escape(atob(part + '==='.slice((part.length + 3) % 4)))));
+    auth = { token: resp.credential, exp: p.exp, email: String(p.email || '').toLowerCase() };
+    store.set('auth', auth);
+    closeSheet();
+    refresh(true, true);
+  } catch (e) { toast('Sign-in failed. Try again.'); }
+}
+const googleOk = () => auth && auth.token && auth.exp * 1000 - 60000 > Date.now();
+const sessionOk = () => session && session.token && session.exp - 60000 > Date.now();
+const tokenOk = () => googleOk() || sessionOk();
+async function showSignInButton(target) {
+  try { await loadGIS(); google.accounts.id.renderButton(target, { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill' }); }
+  catch (e) { target.innerHTML = '<p class="err">Google sign-in needs internet. Connect, then reload.</p>'; }
+}
+function askSignIn() {
+  openSheet('<h2>Sign in again</h2><p class="muted">Your sign-in has ended. Sign in to keep the dashboard up to date.</p><div id="gbtn2" style="display:flex;justify-content:center;margin:12px 0"></div><div class="actions"><button id="si-x">Later</button></div>');
+  $('si-x').onclick = closeSheet;
+  showSignInButton($('gbtn2'));
+}
+
+// ---------------- Talking to the tracker ----------------
+async function call(action, payload) {
+  if (!API_URL) throw new Error('The test tracker\'s address is not set yet (CONFIG.WEB_APP_TEST).');
+  const cred = googleOk() ? { idToken: auth.token } : { session: session && session.token };
+  const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(Object.assign(cred, { action, data: Object.assign({ device: devName() }, payload || {}) })) });
+  const j = await r.json();
+  if (!j.ok) { const e = new Error(j.error || 'The tracker refused the request.'); e.code = j.code; throw e; }
+  if (j.data && j.data.session) { session = j.data.session; store.set('session', session); delete j.data.session; }
+  return j.data;
+}
+let soonTimer = 0;
+function soon() { clearTimeout(soonTimer); soonTimer = setTimeout(() => refresh(false), 1500); }
+async function refresh(manual, first) {
+  if (TV || refreshing) return;
+  if (!navigator.onLine) { if (manual) toast('No internet: showing the last copy.'); render(); return; }
+  if (!tokenOk()) { if (data) { lastError = 'Sign in again to keep the dashboard up to date.'; } render(); return; }
+  refreshing = true; lastError = ''; renderHeader();
+  try {
+    if (queue.views.length) {
+      const take = queue.views.slice(0, 300);
+      await call('upload', { views: take, walkins: [], updates: [], links: [], scans: [] });
+      const sent = {}; take.forEach(v => sent[v.viewId] = true);
+      queue.views = queue.views.filter(v => !sent[v.viewId]); store.set('queue', queue);
+    }
+    const needBoot = !data || !data.bootAt || Date.now() - data.bootAt > BOOT_MS || data.date !== ymd(Date.now()) || manual;
+    const res = await call(needBoot ? 'bootstrap' : 'onDuty', {});
+    data = Object.assign(data || {}, res, { fetchedAt: Date.now() }, needBoot ? { bootAt: Date.now(), officer: res.officer || (auth && auth.email) || '' } : {});
+    const last = (data.dutyDays || []).filter(d => !d.test).map(d => d.ymd).sort().pop();
+    data.lastDutyDay = last || '';
+    store.set('data', data);
+    broadcast();
+    if (first || $('app').classList.contains('hidden')) showApp();
+    if (manual) toast('Up to date.');
+  } catch (e) {
+    if (e.code === 'NOT_OFFICER') { wipe('removed'); return; }
+    if (e.code === 'SIGN_IN') { auth = null; session = null; store.del('auth'); store.del('session'); lastError = 'Sign in again to keep the dashboard up to date.'; }
+    else lastError = (e.message || 'Could not reach the tracker') + '. Showing the last copy; trying again soon.';
+    if (!data) { $('gate-err').textContent = lastError; $('gate-err').classList.remove('hidden'); }
+  } finally { refreshing = false; render(); }
+}
+
+// ---------------- TV view (second screen) ----------------
+const chan = 'BroadcastChannel' in window ? new BroadcastChannel(PREFIX + 'live') : null;
+function broadcast() { if (chan) chan.postMessage({ type: 'data', ui }); }
+if (chan) chan.onmessage = (e) => { if (TV && e.data) { data = store.get('data', null); ui = store.get('ui', ui); render(); } };
+window.addEventListener('storage', (e) => { if (TV && e.key === PREFIX + 'data') { data = store.get('data', null); render(); } });
+$('btn-tv').onclick = () => {
+  const w = window.open(location.pathname + '?tv' + (TEST ? '&test' : ''), 'tod-tv', 'popup=yes,width=1280,height=720');
+  if (!w) toast('Allow pop-ups for this page to open the TV view.');
+  else toast('Drag the TV view window onto the TV, then press F11 there for full screen.');
+};
+
+// ---------------- Erase ----------------
+function wipe(reason) {
+  ['auth', 'session', 'data', 'queue'].forEach(store.del);
+  auth = null; session = null; data = null; queue = { views: [] }; byId = {};
+  closeSheet();
+  showGate(reason === 'removed' ? 'Access removed' : reason === 'ended' ? 'Tour of Duty is over' : 'Erased',
+    reason === 'removed' ? 'This account is no longer on the approved Officers list, so this laptop\'s copy was erased.'
+      : reason === 'ended' ? 'The last duty day has passed, so this laptop\'s copy was erased.'
+        : 'This laptop\'s copy was erased. Sign in again with internet to use the dashboard.');
+}
+
+// ---------------- Screens ----------------
+function showGate(title, text) {
+  $('app').classList.add('hidden'); $('gate').classList.remove('hidden');
+  $('gate-title').textContent = title; $('gate-text').textContent = text;
+  if (navigator.onLine) showSignInButton($('gbtn')); else $('gbtn').innerHTML = '<p class="err">No internet. Connect to sign in.</p>';
+  renderHeader();
+}
+function showApp() { $('gate').classList.add('hidden'); $('app').classList.remove('hidden'); render(); }
+function guide() {
+  openSheet(`<h2>How the base dashboard works</h2>
+    <p><b>Map</b>: drag to move, scroll or pinch to zoom. <b>Recenter</b> brings back the Basilica view. Pin colours: green Active, blue Occupied,
+    red Inactive; purple pins are positions (their ring shows the status); the black pin is Base. The white badge is the head count for the
+    filter you picked; the teal cross means a doctor is there; a dashed outline means Active with no one yet; ▲ on top, ▼ under or inside.</p>
+    <p><b>Every place starts each day Inactive</b> until an officer sets it.</p>
+    <p><b>TV view</b>: opens a second window for the TV (map, places and alerts only, never names).</p>
+    <p><b>No internet?</b> The dashboard keeps showing the last copy and says how old it is. It updates by itself every 30 seconds when online.</p>
+    <p class="muted">Step 1 shows things only. Time in and out, deploying and Edit Mode are added in Steps 2 and 3.</p>
+    <div class="actions"><button class="dark" id="gd-ok">Got it</button></div>`);
+  $('gd-ok').onclick = closeSheet;
+  store.set('guideDay', ymd(Date.now()));
+}
+$('btn-menu').onclick = (e) => { e.stopPropagation(); $('menu').classList.toggle('hidden'); };
+document.addEventListener('click', (e) => { if (!$('menu').contains(e.target)) $('menu').classList.add('hidden'); });
+$('m-sync').onclick = () => { $('menu').classList.add('hidden'); refresh(true); };
+$('m-guide').onclick = () => { $('menu').classList.add('hidden'); guide(); };
+$('m-signout').onclick = () => { if (!confirm('Sign out? The last copy stays on this laptop until you sign in again.')) return; auth = null; session = null; store.del('auth'); store.del('session'); try { google.accounts.id.disableAutoSelect(); } catch (e) { /* not loaded */ } lastError = 'Signed out. Sign in to keep the dashboard up to date.'; render(); };
+$('m-erase').onclick = () => {
+  const n = queue.views.length;
+  if (!confirm((n ? n + ' view record(s) have not been sent yet and will be lost. ' : '') + 'Erase this laptop\'s copy and sign out?')) return;
+  wipe('manual');
+};
+window.addEventListener('online', () => refresh(false));
+window.addEventListener('offline', render);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
+setInterval(() => { if (!document.hidden) refresh(false); }, POLL_MS);
+setInterval(renderHeader, 30000);
+
+// ---------------- Offline file and updates ----------------
+if ('serviceWorker' in navigator && !TV) {
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    reg.update();
+    const watch = (w) => w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) { updateWorker = w; render(); } });
+    if (reg.waiting && navigator.serviceWorker.controller) { updateWorker = reg.waiting; render(); }
+    reg.addEventListener('updatefound', () => watch(reg.installing));
+  }).catch(() => { /* works online without it */ });
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (updateWorker && !reloaded) { reloaded = true; location.reload(); } });
+}
+
+// ---------------- Start ----------------
+(async function start() {
+  try { await loadMap(); } catch (e) { $('map').innerHTML = '<p style="padding:20px">The map file could not be loaded.</p>'; }
+  if (data && data.lastDutyDay && ymd(Date.now()) > data.lastDutyDay && Date.now() - new Date(data.lastDutyDay + 'T00:00:00+08:00') > 2 * 86400000) { wipe('ended'); return; }
+  if (TV) { if (data) showApp(); else showGate('TV view', 'Open the dashboard on this laptop first, then open the TV view from it.'); $('gbtn').innerHTML = ''; return; }
+  if (data && data.officer) {
+    showApp();
+    if (store.get('guideDay', '') !== ymd(Date.now())) guide();
+    refresh(false);
+  } else {
+    showGate('Sign in', 'Officers only. Sign in once with internet; after that the dashboard also works with no internet.');
+    if (tokenOk() && navigator.onLine) refresh(true, true);
+  }
+})();
+</script>
+</body>
+</html>

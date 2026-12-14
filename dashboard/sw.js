@@ -1,0 +1,35 @@
+/*
+ * sw.js — Sinulog Tour of Duty base dashboard: the offline file.
+ * Keeps a copy of the dashboard's own files on the laptop so it opens with no internet, even after a restart.
+ * Never stores roster data (that lives in the page's own storage) and never touches the tracker's address.
+ *
+ * WHEN YOU CHANGE ANY DASHBOARD FILE: raise the number in VERSION below (for example to 0.2), then upload.
+ * The laptop shows "A new version of the dashboard is ready" the next time it opens with internet.
+ *
+ *  dashboard-0.1  14 Dec 2026  First version (Phase 4, Step 1: live view).
+ */
+const PREFIX = /\/test\//.test(self.location.pathname) ? 'test-dashboard-' : 'dashboard-';
+const VERSION = PREFIX + '0.1';
+const FILES = ['./', 'index.html', 'map.svg', 'manifest.webmanifest', '../logo.png', '../icon-192.png', '../icon-512.png'];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)));
+});
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys()
+    .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== VERSION).map((k) => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
+
+self.addEventListener('message', (e) => { if (e.data === 'skip') self.skipWaiting(); });
+
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== self.location.origin) return;   // Google sign-in and the tracker: always live
+  e.respondWith(
+    caches.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req).catch(() =>
+      req.mode === 'navigate' ? caches.match('index.html') : Response.error()))
+  );
+});
