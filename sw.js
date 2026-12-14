@@ -1,17 +1,18 @@
 /*
- * sw.js — Sinulog Tour of Duty base dashboard: the offline file.
- * Keeps a copy of the dashboard's own files on the laptop so it opens with no internet, even after a restart.
- * Never stores roster data (that lives in the page's own storage) and never touches the tracker's address.
+ * sw.js — Sinulog Tour of Duty Scanner: the offline file.
+ * Keeps a copy of the scanner's own files on the phone so it opens with no signal, even after a restart.
+ * Never stores roster data or scans (those live in the page's own storage) and never touches the tracker's address.
  *
- * WHEN YOU CHANGE ANY DASHBOARD FILE: raise the number in VERSION below (for example to 0.2), then upload.
- * The laptop shows "A new version of the dashboard is ready" the next time it opens with internet.
+ * WHEN YOU CHANGE ANY SCANNER FILE: raise the number in VERSION below (for example to 1.3), then upload. Phones show
+ * "A new version of the scanner is ready" the next time they open the app with signal.
  *
- *  dashboard-0.1.1 14 Dec 2026 Search finds people timed in today who aren't on the roster yet.
- *  dashboard-0.1  14 Dec 2026  First version (Phase 4, Step 1: live view).
+ *  scanner-1.2  13 Dec 2026  Works in the test folder too, with its own saved copy.
+ *  scanner-1.1  13 Dec 2026  Pause after each scan; SLSCI Sinulog ToD title; logo and uniform colours (logo.png added).
+ *  scanner-1.0  13 Dec 2026  First version.
  */
-const PREFIX = /\/test\//.test(self.location.pathname) ? 'test-dashboard-' : 'dashboard-';
-const VERSION = PREFIX + '0.1.1';
-const FILES = ['./', 'index.html', 'map.svg', 'manifest.webmanifest', '../logo.png', '../icon-192.png', '../icon-512.png'];
+const PREFIX = /\/test\//.test(self.location.pathname) ? 'test-scanner-' : 'scanner-';   // the test folder keeps its own copy
+const VERSION = PREFIX + '1.2';
+const FILES = ['./', 'index.html', 'privacy.html', 'jsQR.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'logo.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)));
