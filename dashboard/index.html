@@ -18,6 +18,16 @@
   web app address and the new Google Client ID), then upload this file again. The address is the scanner's address plus
   dashboard/ (https://fritzxgab.github.io/sinulog-tod-scanner/dashboard/). TEST COPY: add ?test to the address.
 
+  v0.3.1 15 Dec 2026 Fritz's review of v0.3 (decided by Fritz): pins 30% smaller; symbols in the round frames (Star of Life
+                     for stations, binoculars for spotters, a group for Center Aisle, an arched door for Porta Mayor) and Base
+                     as the SLSCI logo inside a house-shaped frame; the code shows as a small label under each pin, and labels
+                     can be hidden all at once (Aa button) or one by one (place card, or the pin in Edit Mode). Clicking a
+                     legend item highlights those pins and brings them to the top (laptop and TV). The Pilgrim Center floor
+                     (centre aisle, altar area) is open ground; only the bleachers and end-block decks ask a level. Occupied:
+                     "Number of Personnel", and the details show at once. A place waits for the tracker to confirm its last
+                     action before taking another (online; other places still work; offline actions still queue). Place
+                     cards keep 3 fixed spots: a 4th takes the oldest card's spot, so cards no longer creep to the centre;
+                     Close all sits in each card's title bar. Edit Mode asks what to edit: today's pins or a saved layout.
   v0.3  15 Dec 2026  Phase 4, Step 3a (decided by Fritz): Edit Mode and several place cards.
                      Edit Mode (laptop only): a strip along the bottom lists every place with no pin; drag one onto the map,
                      or click it and then click the spot. Drag a pin to move it; click a pin to change its level or take it
@@ -148,6 +158,12 @@
   .pcard .pc-head h2 { font-size:16px; margin:0; flex:1; }
   .pcard .x { padding:2px 9px; }
   #closeall { top:12px; left:12px; padding:0; }
+  .pcard .ca { padding:2px 8px; font-size:12px; }
+  .legend span[data-lg] { cursor:pointer; padding:1px 6px; border-radius:10px; }
+  .legend span[data-lg]:hover { background:var(--band); }
+  .legend span[data-lg].on { background:var(--amber); outline:1px solid var(--amberLine); }
+  .zoom button.on { background:var(--slate); color:#fff; }
+  .note.wait { background:#e8f0fb; color:#1e3a8a; }
   #closeall button { border:0; }
   /* Edit Mode (v0.3) */
   #edit-bar { position:absolute; top:0; left:0; right:0; z-index:7; background:#fff7ef; border-bottom:3px solid var(--edit);
@@ -291,13 +307,13 @@
   <div class="mapwrap">
     <div id="map"></div>
     <button id="recenter" class="hidden">Recenter</button>
-    <div class="float zoom"><button id="z-in" aria-label="Zoom in">+</button><button id="z-out" aria-label="Zoom out">−</button></div>
+    <div class="float zoom"><button id="z-in" aria-label="Zoom in">+</button><button id="z-out" aria-label="Zoom out">−</button><button id="z-lbl" title="Show or hide all labels" aria-label="Labels">Aa</button></div>
     <div class="float hidden" id="nopins"></div>
-    <div class="float legend">
-      <span><i class="dot" style="background:var(--active)"></i>Active</span><span><i class="dot" style="background:var(--occupied)"></i>Occupied</span>
-      <span><i class="dot" style="background:var(--inactive)"></i>Inactive</span><span><i class="dot" style="background:var(--position)"></i>Position</span>
-      <span><i class="dot" style="background:var(--base)"></i>Base</span><span><i class="dot" style="background:var(--doctor)"></i>Doctor there</span>
-      <span>Dashed = no one yet</span><span>▲ on top · ▼ under or inside</span>
+    <div class="float legend" title="Click an item to highlight those pins">
+      <span data-lg="Active"><i class="dot" style="background:var(--active)"></i>Active</span><span data-lg="Occupied"><i class="dot" style="background:var(--occupied)"></i>Occupied</span>
+      <span data-lg="Inactive"><i class="dot" style="background:var(--inactive)"></i>Inactive</span><span data-lg="Position"><i class="dot" style="background:var(--position)"></i>Position</span>
+      <span data-lg="Base"><i class="dot" style="background:var(--base)"></i>Base</span><span data-lg="doctor"><i class="dot" style="background:var(--doctor)"></i>Doctor there</span>
+      <span data-lg="empty">Dashed = no one yet</span><span data-lg="level">▲ on top · ▼ under or inside</span>
     </div>
     <div class="float layoutbox" id="layoutbox"></div>
     <div id="cards"></div>
@@ -341,7 +357,7 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '0.3';
+const APP_VERSION = '0.3.1';
 const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);
 const TV = /[?&]tv\b/.test(location.search);
 const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
@@ -594,57 +610,147 @@ function el(tag, attrs, parent, text) {
   return n;
 }
 const COLOR = { Active: '#1f9d55', Occupied: '#2b6cb0', Inactive: '#c62828', Base: '#22201c' };
+const PURPLE = '#7b4fc9';
+/**
+ * Pin symbols (v0.3.1, chosen by Fritz 15 Dec 2026), drawn as vectors so they stay sharp at any zoom. White on the pin's
+ * round frame; "currentColor" parts take the frame's colour. Stations: Star of Life. Spotters: binoculars. Center Aisle:
+ * a group. Porta Mayor: an arched door. Base: the SLSCI logo inside a house-shaped frame.
+ */
+const SYMBOLS = `
+<symbol id="sym-star" viewBox="-50 -50 100 100">
+  <g fill="#fff"><rect x="-13" y="-48" width="26" height="96" rx="2"/><rect x="-13" y="-48" width="26" height="96" rx="2" transform="rotate(60)"/><rect x="-13" y="-48" width="26" height="96" rx="2" transform="rotate(120)"/></g>
+  <line x1="0" y1="-36" x2="0" y2="38" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
+  <path d="M5,-27 C-9,-24 -9,-15 0,-12 C10,-8 10,0 0,4 C-10,8 -10,16 0,20 C8,23 7,30 0,33" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="6" cy="-28" r="4" fill="currentColor"/>
+</symbol>
+<symbol id="sym-bino" viewBox="-50 -50 100 100">
+  <g fill="#fff"><rect x="-38" y="-24" width="27" height="34" rx="10"/><rect x="11" y="-24" width="27" height="34" rx="10"/>
+  <circle cx="-25" cy="14" r="22"/><circle cx="25" cy="14" r="22"/><rect x="-14" y="-8" width="28" height="22" rx="4"/>
+  <rect x="-33" y="-34" width="16" height="14" rx="6"/><rect x="17" y="-34" width="16" height="14" rx="6"/></g>
+  <circle cx="-25" cy="14" r="13" fill="currentColor"/><circle cx="25" cy="14" r="13" fill="currentColor"/><circle cx="0" cy="-1" r="5" fill="currentColor"/>
+</symbol>
+<symbol id="sym-group" viewBox="-50 -50 100 100">
+  <g fill="#fff"><circle cx="-25" cy="-12" r="10"/><circle cx="25" cy="-12" r="10"/><path d="M-44,30 C-44,8 -6,8 -6,30 Z"/><path d="M6,30 C6,8 44,8 44,30 Z"/>
+  <circle cx="0" cy="-20" r="13" stroke="currentColor" stroke-width="3"/><path d="M-26,38 C-26,6 26,6 26,38 Z" stroke="currentColor" stroke-width="3"/></g>
+</symbol>
+<symbol id="sym-door" viewBox="-50 -50 100 100">
+  <path d="M-28,42 L-28,-8 A28,28 0 0 1 28,-8 L28,42 Z" fill="#fff"/>
+  <line x1="0" y1="-36" x2="0" y2="42" stroke="currentColor" stroke-width="4"/>
+  <circle cx="-8" cy="10" r="4" fill="currentColor"/><circle cx="8" cy="10" r="4" fill="currentColor"/>
+</symbol>
+<clipPath id="clip-logo"><circle cx="0" cy="10" r="25"/></clipPath>`;
+const HOUSE = 'M0,-50 L50,-6 L39,-6 L39,46 L-39,46 L-39,-6 L-50,-6 Z';
+function ensureDefs() {
+  if (!svg || svg.querySelector('#sym-star')) return;
+  const d = document.createElementNS(NS, 'defs');
+  d.innerHTML = SYMBOLS;
+  svg.insertBefore(d, svg.firstChild);
+}
+function symbolFor(p) {
+  if (p.type === 'Station') return 'star';
+  if (p.type !== 'Position') return '';
+  if (/^SP/.test(p.code)) return 'bino';
+  if (p.code === 'CA') return 'group';
+  if (p.code === 'PM') return 'door';
+  return '';
+}
+/** Labels (the code tag under each pin): all on or off, and one by one (kept on this laptop; the TV follows it). */
+const labelShown = (code) => ui.labels !== false && (ui.hideLabels || []).indexOf(code) === -1;
+function toggleLabel(code) {
+  const h = ui.hideLabels || [];
+  ui.hideLabels = h.indexOf(code) === -1 ? h.concat([code]) : h.filter(c => c !== code);
+  store.set('ui', ui); broadcast(); render();
+}
+/** Legend click: highlight that kind of pin and draw it on top of the others (laptop and TV). Click again to clear. */
+let legendFocus = '';
+function legendHit(key, p, status, empty, doc, pin) {
+  switch (key) {
+    case 'Active': case 'Occupied': case 'Inactive': return p.type !== 'Base' && status === key;
+    case 'Position': return p.type === 'Position';
+    case 'Base': return p.type === 'Base';
+    case 'doctor': return doc;
+    case 'empty': return empty;
+    case 'level': return pin.level === 'Upper' || pin.level === 'Under';
+    default: return false;
+  }
+}
+function setLegend(key) {
+  legendFocus = legendFocus === key ? '' : key;
+  document.querySelectorAll('.legend [data-lg]').forEach(x => x.classList.toggle('on', x.dataset.lg === legendFocus));
+  drawPins();
+}
 function drawPins() {
   if (!pinLayer) return;
+  ensureDefs();
   pinLayer.innerHTML = '';
   const lay = edit ? { name: 'Edit Mode', pins: edit.pins } : currentLayout();
   const pl = places();
-  const s = Math.max(vb.w / core.w, 0.25);          // pins keep their size on screen as you zoom
+  const s = Math.max(vb.w / core.w, 0.25) * 0.7;     // pins keep their size on screen as you zoom (v0.3.1: 30% smaller)
   const r = 13 * s;
-  let placed = 0;
+  const items = [];
   ((lay && lay.pins) || []).forEach(pin => {
     const p = pl[String(pin.code).toUpperCase()];
     if (!p || !p.active || isNaN(+pin.x) || isNaN(+pin.y)) return;
-    placed++;
-    const x = +pin.x, y = +pin.y;
     const status = statusOf(p.code);
     const b = boardOf(p.code) || { alerts: [], deployed: 0 };
     const here = live().filter(q => p.type === 'Base' ? q.state === 'At Base (Deployable)' : q.state === 'Deployed' && q.place === p.code);
+    const empty = status === 'Active' && p.type !== 'Base' && !b.deployed;
+    const doc = here.some(q => person(q.id).category === 'Doctor');
+    const hit = !!legendFocus && legendHit(legendFocus, p, status, empty, doc, pin);
+    items.push({ pin, p, status, b, here, empty, doc, hit });
+  });
+  items.sort((a, c) => (a.hit ? 1 : 0) - (c.hit ? 1 : 0));   // highlighted pins come to the top
+  items.forEach(({ pin, p, status, b, here, empty, doc, hit }) => {
+    const x = +pin.x, y = +pin.y;
     const count = here.filter(q => passes(q.id)).length;
     const g = el('g', { 'data-code': p.code, style: 'cursor:pointer' }, pinLayer);
-    if (edit) el('circle', { cx: x, cy: y, r: r * 1.45, fill: '#fff7ef', stroke: '#f2994a', 'stroke-width': 2 * s }, g);
-    if (!edit && cards.some(c => c.code === p.code) && !TV) el('circle', { cx: x, cy: y, r: r * 1.55, fill: 'none', stroke: '#334155', 'stroke-width': 2.2 * s, 'stroke-dasharray': (3 * s) + ' ' + (2 * s) }, g);
-    const empty = status === 'Active' && p.type !== 'Base' && !b.deployed;
-    if (p.type === 'Base') {
-      el('rect', { x: x - r * 1.7, y: y - r * 0.85, width: r * 3.4, height: r * 1.7, rx: 3 * s, fill: COLOR.Base, stroke: '#fff', 'stroke-width': 1.6 * s }, g);
-    } else if (p.type === 'Position') {
-      el('circle', { cx: x, cy: y, r, fill: '#7b4fc9', stroke: COLOR[status] || '#fff', 'stroke-width': 3 * s, 'stroke-dasharray': empty ? (4 * s) + ' ' + (3 * s) : 'none' }, g);
+    if (legendFocus && !hit) g.setAttribute('opacity', '0.3');
+    const isBase = p.type === 'Base';
+    const R = isBase ? r * 1.35 : r;
+    if (hit) el('circle', { cx: x, cy: y, r: R * 1.75, fill: 'rgba(245,158,11,.18)', stroke: '#f59e0b', 'stroke-width': 2.5 * s }, g);
+    if (edit) el('circle', { cx: x, cy: y, r: R * 1.4, fill: '#fff7ef', stroke: '#f2994a', 'stroke-width': 2 * s }, g);
+    if (!edit && cards.some(c => c.code === p.code) && !TV) el('circle', { cx: x, cy: y, r: R * 1.55, fill: 'none', stroke: '#334155', 'stroke-width': 2.2 * s, 'stroke-dasharray': (3 * s) + ' ' + (2 * s) }, g);
+    if (isBase) {
+      const h = el('g', { transform: `translate(${x},${y}) scale(${R / 50})` }, g);
+      el('path', { d: HOUSE, fill: COLOR.Base, stroke: '#fff', 'stroke-width': 4, 'stroke-linejoin': 'round' }, h);
+      el('circle', { cx: 0, cy: 10, r: 27, fill: '#fff' }, h);
+      el('image', { href: '../logo.png', x: -25, y: -15, width: 50, height: 50, 'clip-path': 'url(#clip-logo)', 'pointer-events': 'none' }, h);
     } else {
-      el('circle', { cx: x, cy: y, r, fill: COLOR[status] || COLOR.Inactive, stroke: '#fff', 'stroke-width': (empty ? 2.4 : 1.6) * s, 'stroke-dasharray': empty ? (4 * s) + ' ' + (3 * s) : 'none' }, g);
+      const fill = p.type === 'Position' ? PURPLE : (COLOR[status] || COLOR.Inactive);
+      const ring = p.type === 'Position' ? (COLOR[status] || '#fff') : '#fff';
+      el('circle', { cx: x, cy: y, r, fill, stroke: ring, 'stroke-width': (p.type === 'Position' ? 3 : empty ? 2.4 : 1.6) * s, 'stroke-dasharray': empty ? (4 * s) + ' ' + (3 * s) : 'none' }, g);
+      const sym = symbolFor(p);
+      if (sym) el('use', { href: '#sym-' + sym, x: x - r * 0.8, y: y - r * 0.8, width: r * 1.6, height: r * 1.6, color: fill, 'pointer-events': 'none' }, g);
+      else el('text', { x, y: y + 3.6 * s, 'font-size': (p.label.length > 3 ? 7.5 : 9.5) * s, 'text-anchor': 'middle', fill: '#fff', 'font-weight': 'bold', 'pointer-events': 'none' }, g, p.label);
     }
-    el('text', { x, y: y + 3.6 * s, 'font-size': (p.label.length > 3 ? 7.5 : 9.5) * s, 'text-anchor': 'middle', fill: '#fff', 'font-weight': 'bold', 'pointer-events': 'none' }, g, p.label);
+    if (labelShown(p.code)) {
+      const ty = y + R * 1.05 + 1.5 * s, w = Math.max(16, p.label.length * 6.2 + 6) * s;
+      el('rect', { x: x - w / 2, y: ty, width: w, height: 10 * s, rx: 3 * s, fill: '#fff', stroke: '#334155', 'stroke-width': 0.6 * s, 'pointer-events': 'none' }, g);
+      el('text', { x, y: ty + 7.6 * s, 'font-size': 8 * s, 'text-anchor': 'middle', fill: '#111', 'font-weight': 'bold', 'pointer-events': 'none' }, g, p.label);
+    }
     if (status !== 'Inactive' || count) {
-      const bx = x + r * (p.type === 'Base' ? 1.7 : 0.85), by = y - r * 0.85;
+      const bx = x + R * 0.85, by = y - R * 0.85;
       el('circle', { cx: bx, cy: by, r: 6.5 * s, fill: '#fff', stroke: '#000', 'stroke-width': 0.8 * s }, g);
       el('text', { x: bx, y: by + 2.6 * s, 'font-size': 7.5 * s, 'text-anchor': 'middle', 'font-weight': 'bold', 'pointer-events': 'none' }, g, String(count));
     }
-    if (here.some(q => person(q.id).category === 'Doctor')) {
-      const dx = x - r * 0.85, dy = y + r * 0.85;
+    if (doc) {
+      const dx = x - R * 0.85, dy = y + R * 0.85;
       el('circle', { cx: dx, cy: dy, r: 5.5 * s, fill: '#0e7c86' }, g);
       el('path', { d: `M${dx - 3 * s} ${dy}h${6 * s}M${dx} ${dy - 3 * s}v${6 * s}`, stroke: '#fff', 'stroke-width': 1.8 * s }, g);
     }
     if (pin.level === 'Upper' || pin.level === 'Under') {
-      el('text', { x: x + r * 1.05, y: y + r * 1.4, 'font-size': 11 * s, 'text-anchor': 'middle', fill: '#111', 'font-weight': 'bold', 'pointer-events': 'none' }, g, pin.level === 'Upper' ? '▲' : '▼');
+      el('text', { x: x + R * 1.1, y: y + R * 1.0, 'font-size': 11 * s, 'text-anchor': 'middle', fill: '#111', stroke: '#fff', 'stroke-width': 0.8 * s, 'paint-order': 'stroke', 'font-weight': 'bold', 'pointer-events': 'none' }, g, pin.level === 'Upper' ? '▲' : '▼');
     }
-    if (b.alerts && b.alerts.length && !TV && !edit) el('circle', { cx: x - r * 0.85, cy: y - r * 0.85, r: 3.6 * s, fill: '#f59e0b', stroke: '#fff', 'stroke-width': 0.8 * s }, g);
+    if (b.alerts && b.alerts.length && !TV && !edit) el('circle', { cx: x - R * 0.85, cy: y - R * 0.85, r: 3.6 * s, fill: '#f59e0b', stroke: '#fff', 'stroke-width': 0.8 * s }, g);
   });
   const nopins = $('nopins');
-  if (!placed && !edit) {
+  if (!items.length && !edit) {
     nopins.innerHTML = '<b>No pins on the map yet.</b><br>' + (TV ? 'Use the Places list.' : 'Click <b>Edit Mode</b> at the top to place them. Until then, use the Places list on the right.');
     nopins.classList.remove('hidden');
   } else nopins.classList.add('hidden');
   const cur = currentLayout();
   $('layoutbox').textContent = (cur ? (cur.today ? "Today's pins (saved)" : 'Pins from ' + cur.day + " (today's not saved yet)") : 'No pins saved yet') + ' · map v' + MAP_VERSION;
+  $('z-lbl').classList.toggle('on', ui.labels !== false);
 }
 
 // ---------------- Panels ----------------
@@ -716,20 +822,27 @@ function placeClicked(code) {
 
 // ---------------- Place cards: up to 3 open at once (decided by Fritz, 15 Dec 2026) ----------------
 const MAX_CARDS = 3, CARD_STEP = 28;
-let cards = [];      // oldest first: { code, x, y, z }
-let zTop = 0;
+let cards = [];      // { code, slot, x, y, z, t }
+let zTop = 0, opened = 0;
+/**
+ * Up to 3 cards (decided by Fritz, 15 Dec 2026). Each card has one of 3 fixed spots: the first at the top right of the map,
+ * the next ones a little below-left. A 4th card takes the spot of the oldest one, so cards never creep towards the centre.
+ */
+function slotPos(slot) {
+  const W = document.querySelector('.mapwrap').clientWidth;
+  return { x: Math.max(8, W - 370 - 60 - slot * CARD_STEP), y: 12 + slot * CARD_STEP };
+}
 function openCard(code) {
   if (TV || edit || !places()[code]) return;
   const c = cards.find(x => x.code === code);
   if (c) { c.z = ++zTop; renderCards(); drawPins(); return; }   // already open: bring it forward
-  if (cards.length >= MAX_CARDS) cards.shift();                 // a 4th closes the oldest
-  const wrap = document.querySelector('.mapwrap');
-  const W = wrap.clientWidth, H = wrap.clientHeight;
-  const last = cards.slice().sort((a, b) => a.z - b.z).pop();
-  // The first opens at the top right of the map; each next one a little below-left of the last
-  const x = last ? last.x - CARD_STEP : W - 370 - 60;
-  const y = last ? last.y + CARD_STEP : 12;
-  cards.push({ code, x: Math.max(8, Math.min(x, W - 120)), y: Math.max(8, Math.min(y, H - 120)), z: ++zTop });
+  let slot = [0, 1, 2].find(i => !cards.some(x => x.slot === i));
+  if (slot === undefined) {                                     // a 4th takes the oldest card's spot
+    const oldest = cards.slice().sort((a, b) => a.t - b.t)[0];
+    slot = oldest.slot; cards = cards.filter(x => x !== oldest);
+  }
+  const pos = slotPos(slot);
+  cards.push({ code, slot, x: pos.x, y: pos.y, z: ++zTop, t: ++opened });
   renderCards(); drawPins();
 }
 function closeCard(code) { cards = cards.filter(c => c.code !== code); renderCards(); drawPins(); }
@@ -750,7 +863,7 @@ function renderCards() {
     renderCard(c.code, box);
     box.scrollTop = keep;
   });
-  $('closeall').classList.toggle('hidden', show.length < 2);
+  $('closeall').classList.add('hidden');   // Close all now sits in each card's title bar
 }
 /** Puts the cards in front-to-back order without redrawing them. */
 function restack() {
@@ -809,16 +922,25 @@ function renderCard(code, box) {
   }).join('');
   const lv = levelWords(code);
   if (lv) pills.push(`<span class="pill" style="background:var(--band)">${esc(lv)}</span>`);
+  const locked = placeLocked(code);
+  // Occupied details typed on this laptop show at once, before the tracker confirms them
+  const qs = queue.ops.filter(o => o.action === 'status' && o.data.code === code && o.data.status === 'Occupied').pop();
+  const occText = qs ? qs.data.organization + ' · ' + qs.data.personnel + ' personnel · until ' + (qs.data.until || 'unknown') + ' (waiting)' : b.occupied;
   const sb = (x, label) => `<button data-st="${x}"${st === x ? ' class="on"' : ''}${x !== 'Inactive' && !pinned ? ' disabled title="Place its pin first (Edit Mode)"' : ''}>${label}</button>`;
-  box.innerHTML = `<div class="pc-head"><h2>${esc(p.label)} · ${esc(p.name)}</h2><button class="x" data-act="x" aria-label="Close">×</button></div><div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">${pills.join('')}${waitingStatus ? '<span class="pend">status waiting to upload</span>' : ''}</div>
-    ${!isBase && st === 'Occupied' && b.occupied ? '<div class="muted" style="margin-bottom:6px">' + esc(b.occupied) + '</div>' : ''}
+  box.innerHTML = `<div class="pc-head"><h2>${esc(p.label)} · ${esc(p.name)}</h2>${cards.length >= 2 ? '<button class="ca" data-act="closeall">Close all</button>' : ''}<button class="x" data-act="x" aria-label="Close">×</button></div><div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">${pills.join('')}${waitingStatus ? '<span class="pend">status waiting to upload</span>' : ''}</div>
+    ${!isBase && st === 'Occupied' && occText ? '<div class="muted" style="margin-bottom:6px">' + esc(occText) + '</div>' : ''}
+    ${locked ? '<div class="note wait">Waiting for the tracker to confirm the last action here. Other places still work.</div>' : ''}
     ${isBase || pinned ? '' : '<div class="note warn">No pin on the map yet. Place its pin in Edit Mode (button at the top) before setting it Active or Occupied.</div>'}
     ${isBase ? '' : `<div class="btns" style="margin:0 0 8px">${sb('Active', 'Active')}${sb('Occupied', 'Occupied…')}${sb('Inactive', 'Inactive')}${p.chairs || p.beds ? '<button data-act="cb">Chairs / beds</button>' : ''}</div>`}
     <table class="lineup">${lines.join('') || '<tr><td colspan="2" class="muted">Nobody here.</td></tr>'}</table>
     ${isBase ? '' : `<div class="btns">${st !== 'Inactive' ? '<button class="dark" data-act="dep">Deploy here…</button>' : ''}${here.length ? '<button data-act="mv">Move all…</button><button data-act="cball">Call back all</button>' : ''}</div>`}
-    ${isBase ? '' : `${teamHtml}<div class="btns"><button data-act="team">+ New Standby Team</button><span class="muted" style="font-size:12px;align-self:center">Standby Teams need internet.</span></div>`}`;
+    ${isBase ? '' : `${teamHtml}<div class="btns"><button data-act="team">+ New Standby Team</button><span class="muted" style="font-size:12px;align-self:center">Standby Teams need internet.</span></div>`}
+    <div class="btns"><button data-act="lbl">${labelShown(code) ? 'Hide its label on the map' : 'Show its label on the map'}</button></div>`;
   const act = (k) => box.querySelector('[data-act="' + k + '"]');
   act('x').onclick = () => closeCard(code);
+  if (act('closeall')) act('closeall').onclick = closeAllCards;
+  if (act('lbl')) act('lbl').onclick = () => toggleLabel(code);
+  if (locked) box.querySelectorAll('button').forEach(b => { if (['x', 'closeall', 'lbl'].indexOf(b.dataset.act) === -1) b.disabled = true; });
   box.querySelectorAll('[data-id]').forEach(a => a.onclick = (e) => { e.preventDefault(); personCard(a.dataset.id); });
   box.querySelectorAll('[data-st]').forEach(x => x.onclick = () => { if (x.dataset.st !== st || x.dataset.st === 'Occupied') setStatus(code, x.dataset.st); });
   if (act('cb')) act('cb').onclick = () => chairsBeds(code);
@@ -891,7 +1013,8 @@ const clampY = (y) => Math.max(0, Math.min(mapBox.h, y));
 const round1 = (n) => Math.round(n * 10) / 10;
 
 /**
- * Where a pin sits, in base map v1.1 coordinates (north up). "top" asks On top or underneath; "building" asks Ground floor
+ * Where a pin sits, in base map v1.1 coordinates (north up). The Pilgrim Center floor between the bleachers (centre aisle,
+ * altar area) is open ground (Fritz, 15 Dec 2026); only its bleachers and end-block decks ask a level. "top" asks On top or underneath; "building" asks Ground floor
  * or upstairs (decided by Fritz, to be safe); anything else is open ground (Ground by itself). The first match wins.
  */
 const ZONES = [
@@ -901,7 +1024,7 @@ const ZONES = [
   { id: 'terrace', kind: 'top', name: 'the courtyard terrace', rect: [300, 440, 333, 486] },
   { id: 'ledge', kind: 'top', name: 'the planter ledge', rect: [333, 446, 341, 570] },
   { id: 'garden', kind: 'ground', name: 'the courtyard garden', rect: [333, 440, 380, 570] },
-  { id: 'pilgrim', kind: 'building', name: 'the Pilgrim Center', rect: [207, 148, 353, 346] },
+  { id: 'pilgrim-floor', kind: 'ground', name: 'the Pilgrim Center floor', rect: [207, 148, 353, 384] },
   { id: 'garage', kind: 'building', name: 'the garage', rect: [200, 110, 352, 148] },
   { id: 'tower', kind: 'building', name: 'the bell tower', rect: [236, 378, 257, 398] },
   { id: 'church-wing', kind: 'building', name: 'the church', rect: [236, 394, 250, 496] },
@@ -938,26 +1061,41 @@ function levelWordsFor(pin) {
 }
 const levelWords = (code) => levelWordsFor(pinOf(code));
 
-function saveDraft() { store.set('draft', { date: todayYmd(), pins: edit.pins, dirty: edit.dirty }); }
+function saveDraft() { store.set('draft', { date: todayYmd(), pins: edit.pins, dirty: edit.dirty, target: edit.target || '' }); }
 function markDirty() { edit.dirty = true; saveDraft(); render(); }
 
 function enterEdit() {
   if (TV || edit || !data) return;
-  const start = () => {
-    const d = store.get('draft', null);
+  const fromPins = (pins) => (pins || []).map(p => ({ code: String(p.code).toUpperCase(), x: +p.x, y: +p.y, level: p.level || 'Ground' }))
+    .filter(p => !isNaN(p.x) && !isNaN(p.y));
+  const start = (target) => {
     const lay = currentLayout();
-    if (d && d.date === todayYmd() && d.dirty && Array.isArray(d.pins)) {
-      edit = { pins: d.pins, dirty: true, armed: '' };
-      toast('Your unsaved pin changes were kept on this laptop.');
-    } else {
-      edit = { pins: ((lay && lay.pins) || []).map(p => ({ code: String(p.code).toUpperCase(), x: +p.x, y: +p.y, level: p.level || 'Ground' }))
-        .filter(p => !isNaN(p.x) && !isNaN(p.y)), dirty: false, armed: '' };
-    }
-    closeSheet(); render();
+    edit = { pins: target ? fromPins(data.layouts[target].pins) : fromPins(lay && lay.pins), dirty: false, armed: '', target: target || '' };
+    closeSheet(); cards = []; render();
   };
+  const today = () => {
+    const lay = currentLayout();
+    if (lay && lay.today) ask("Unlock today's pins?", "Today's pins are saved and locked. Unlock them to make changes? Nothing changes in the tracker until you save again.", 'Unlock', () => start(''));
+    else start('');
+  };
+  const d = store.get('draft', null);
+  if (d && d.date === todayYmd() && d.dirty && Array.isArray(d.pins) && (!d.target || (data.layouts || {})[d.target])) {
+    edit = { pins: d.pins, dirty: true, armed: '', target: d.target || '' };
+    cards = []; render();
+    toast('Your unsaved pin changes were kept on this laptop' + (d.target ? ' (layout "' + d.target + '").' : '.'));
+    return;
+  }
+  const names = namedLayouts();
+  if (!names.length) { today(); return; }
   const lay = currentLayout();
-  if (lay && lay.today) ask("Unlock today's pins?", "Today's pins are saved and locked. Unlock them to make changes? Nothing changes in the tracker until you save again.", 'Unlock', start);
-  else start();
+  openSheet(`<h2>What do you want to edit?</h2>
+    <div class="lvl"><button class="dark" id="ew-today">Today's pins${lay && lay.today ? ' (saved and locked)' : ''}</button>
+    ${names.map((n, i) => `<button data-i="${i}">Saved layout: ${esc(n)} (${(data.layouts[n].pins || []).length} pins)</button>`).join('')}</div>
+    <p class="muted" style="font-size:12px">Editing a saved layout changes only that layout, not today's pins. To use it today, edit today's pins and press Load a layout.</p>
+    <div class="actions"><button id="ew-x">Cancel</button></div>`);
+  $('ew-today').onclick = today;
+  $('ew-x').onclick = closeSheet;
+  $('sheet').querySelectorAll('[data-i]').forEach(b => b.onclick = () => start(names[+b.dataset.i]));
 }
 function leaveEdit() {
   if (!edit) return;
@@ -980,7 +1118,7 @@ function renderEditUi() {
   const free = Object.keys(pl).filter(k => pl[k].active && !pinned[k])
     .sort((a, b) => ((order[pl[a].type] ?? 3) - (order[pl[b].type] ?? 3)) || a.localeCompare(b, undefined, { numeric: true }));
   if (edit.armed && !free.includes(edit.armed)) edit.armed = '';
-  $('edit-bar').innerHTML = `<b>Edit Mode</b><span class="grow">${edit.armed
+  $('edit-bar').innerHTML = `<b>Edit Mode${edit.target ? ': layout "' + esc(edit.target) + '"' : ": today's pins"}</b><span class="grow">${edit.armed
       ? 'Click the spot on the map for <b>' + esc(pl[edit.armed].name) + '</b> (Esc to stop).'
       : 'Drag a place from the strip onto the map, or click it and then the spot. Drag a pin to move it; click a pin for its level.'}
       ${edit.dirty ? '<span class="pend">not saved</span>' : ''}</span>
@@ -1057,12 +1195,13 @@ function pinEditor(code) {
   const canRemove = pl.type !== 'Base' && statusOf(code) === 'Inactive' && !busy;
   openSheet(`<h2>${esc(pl.label)} · ${esc(pl.name)}</h2><p class="muted">On ${esc(z.name)}. Level:</p>
     <div class="lvl">${lv.map(([k, t]) => `<button data-lv="${k}"${(pin.level || 'Ground') === k ? ' class="on"' : ''}>${esc(t)}</button>`).join('')}</div>
-    <div class="actions"><button id="pe-rm"${canRemove ? '' : ' disabled'}>Take pin off the map</button><button class="dark" id="pe-ok">Done</button></div>
+    <div class="actions"><button id="pe-lbl">${labelShown(code) ? 'Hide its label' : 'Show its label'}</button><button id="pe-rm"${canRemove ? '' : ' disabled'}>Take pin off the map</button><button class="dark" id="pe-ok">Done</button></div>
     ${canRemove ? '' : `<p class="muted" style="font-size:12px">${pl.type === 'Base' ? 'Base always keeps its pin.' : 'A pin can only come off when the place is Inactive and nobody is there.'}</p>`}`);
   $('sheet').querySelectorAll('[data-lv]').forEach(b => b.onclick = () => {
     if ((pin.level || 'Ground') !== b.dataset.lv) { pin.level = b.dataset.lv; closeSheet(); markDirty(); } else closeSheet();
   });
   $('pe-ok').onclick = closeSheet;
+  $('pe-lbl').onclick = () => { closeSheet(); toggleLabel(code); };
   $('pe-rm').onclick = () => { edit.pins = edit.pins.filter(p => p.code !== code); closeSheet(); markDirty(); };
 }
 /** Load a named layout's pins onto the map (still to be saved). */
@@ -1085,6 +1224,14 @@ function loadFlow() {
 /** Save and lock today's pins; optionally keep them as a named layout (new, or replacing one), with a confirm step. */
 function saveFlow() {
   if (!edit.pins.length) { toast('Place at least one pin first.'); return; }
+  if (edit.target) {
+    const n = edit.target;
+    openSheet(`<h2>Save layout "${esc(n)}"?</h2><p>Replace the pins saved in "${esc(n)}" with these ${edit.pins.length} pin(s). Today's pins are not changed.</p>
+      <div class="actions"><button class="amber" id="cf-go">Save "${esc(n)}"</button><button id="cf-x">Cancel</button></div>`);
+    $('cf-x').onclick = closeSheet;
+    $('cf-go').onclick = (e) => doSave(n, e.currentTarget, true);
+    return;
+  }
   const names = namedLayouts();
   const pl = places();
   const missing = Object.keys(pl).filter(k => pl[k].active && !edit.pins.some(p => p.code === k)).length;
@@ -1121,16 +1268,18 @@ function saveFlow() {
     $('cf-go').onclick = (e) => doSave(named, e.currentTarget);
   };
 }
-async function doSave(named, btn) {
+async function doSave(named, btn, onlyNamed) {
   if (working) { toast('Still working on the last action…'); return; }
   if (!online()) { toast('Saving needs internet. Your pin changes stay on this laptop until then.'); return; }
   lockUi(true, btn);
   const pins = edit.pins.map(p => ({ code: p.code, x: round1(+p.x), y: round1(+p.y), level: p.level || 'Ground' }));
   const day = DAY_PREFIX + todayYmd();
   try {
-    await call('saveLayout', { layout: day, mapVersion: MAP_VERSION, pins });
     data.layouts = data.layouts || {};
-    data.layouts[day] = { mapVersion: MAP_VERSION, pins: pins.map(p => Object.assign({}, p)) };
+    if (!onlyNamed) {
+      await call('saveLayout', { layout: day, mapVersion: MAP_VERSION, pins });
+      data.layouts[day] = { mapVersion: MAP_VERSION, pins: pins.map(p => Object.assign({}, p)) };
+    }
     if (named) {
       await call('saveLayout', { layout: named, mapVersion: MAP_VERSION, pins });
       data.layouts[named] = { mapVersion: MAP_VERSION, pins: pins.map(p => Object.assign({}, p)) };
@@ -1138,12 +1287,32 @@ async function doSave(named, btn) {
     store.set('data', data); broadcast();
     edit = null; store.del('draft');
     lockUi(false, btn); closeSheet(); render();
-    toast("Today's pins saved and locked" + (named ? ', and kept as "' + named + '"' : '') + '.');
+    toast(onlyNamed ? 'Layout "' + named + '" saved.' : "Today's pins saved and locked" + (named ? ', and kept as "' + named + '"' : '') + '.');
   } catch (e) {
     lockUi(false, btn);
     toast((e.message || 'Could not save') + '. Your pin changes are still on this laptop.');
   }
 }
+
+// ---------------- One action at a time per place (decided by Fritz, 15 Dec 2026) ----------------
+// While online, a place waits for the tracker to confirm its last action before it takes another; other places still
+// work. With no internet nothing is locked: actions are saved on the laptop and sent in order, as before.
+let busyPlaces = {}, settling = {};
+function teamPlace(id) { const t = ((data && data.teams) || []).find(x => x.id === id); return t ? t.place : ''; }
+function opPlaces(action, d) {
+  d = d || {};
+  if (action === 'status' || action === 'callBackAll') return [d.code];
+  if (action === 'deploy') return [d.to];
+  if (action === 'moveAll') return [d.from, d.to];
+  if (action === 'createTeam') return [d.for];
+  if (action === 'swap' || action === 'removeTeam' || action === 'standby') return [teamPlace(d.team)];
+  return [];
+}
+function placeLocked(code) {
+  if (!navigator.onLine) return false;
+  return !!busyPlaces[code] || !!settling[code] || queue.ops.some(o => opPlaces(o.action, o.data).indexOf(code) !== -1);
+}
+function lockedToast(code) { toast((places()[code] || {}).name + ' is waiting for the tracker to confirm its last action. Other places still work.'); }
 
 // ---------------- Actions (Step 2) ----------------
 // Everything except Standby Teams and Same as yesterday is saved on this laptop first, shown at once (marked "waiting"),
@@ -1168,11 +1337,15 @@ function lockUi(on, btn) {
 async function runNow(action, d, label, btn) {
   if (working) { toast('Still working on the last action…'); return null; }
   if (!online()) { toast('Needs internet: ' + label + '.'); return null; }
-  lockUi(true, btn);
+  const pls = opPlaces(action, d).filter(Boolean);
+  if (pls.some(c => placeLocked(c))) { lockedToast(pls.find(c => placeLocked(c))); return null; }
+  pls.forEach(c => busyPlaces[c] = true);
+  lockUi(true, btn); render();
   let r = null;
   try { r = await call(action, Object.assign({ opId: 'OP-' + dev.code + '-' + uid() }, d)); lockUi(false, btn); closeSheet(); showResult(label, r); }
   catch (e) { lockUi(false, btn); refusedSheet(label, e.message); }
-  refresh(false);
+  pls.forEach(c => { delete busyPlaces[c]; settling[c] = true; });
+  render(); soon(200);
   return r;
 }
 function showResult(label, r) {
@@ -1202,6 +1375,7 @@ function nextRefusal() { const r = refusals.shift(); if (r) refusedSheet(r[0], r
 /** A refused lineup becomes a new Standby Team for its place, each person keeping their leader role. */
 async function setAsTeam(lineup, label, btn) {
   if (!online()) { toast('Needs internet: Set as Standby Team.'); return; }
+  busyPlaces[lineup.to] = true;
   lockUi(true, btn);
   const fails = [];
   try {
@@ -1214,7 +1388,8 @@ async function setAsTeam(lineup, label, btn) {
     lockUi(false, btn); closeSheet();
     if (fails.length) { fails.forEach(f => addProblem('Set as Standby Team', f)); showResult(label, { message: 'Standby Team made for ' + places()[lineup.to].name + '.', warnings: fails }); }
     else toast('Standby Team made for ' + places()[lineup.to].name + ' with ' + lineup.ids.length + ' people.');
-  } catch (e) { lockUi(false, btn); toast(e.message); return; }
+  } catch (e) { lockUi(false, btn); toast(e.message); delete busyPlaces[lineup.to]; return; }
+  delete busyPlaces[lineup.to]; settling[lineup.to] = true;
   refresh(false); nextRefusal();
 }
 function addProblem(what, error) {
@@ -1497,8 +1672,9 @@ const roleSelect = (code, sel) => `<select>${roleChoices(code).map(r => `<option
 function sendPerson(id) {
   const p = person(id), q = peopleNow().find(x => x.id === id);
   const moving = q && q.state === 'Deployed';
-  const codes = sendable().filter(k => !moving || k !== q.place);
-  if (!codes.length) { toast('No place is Active or Occupied yet. Set a place Active on its card first.'); return; }
+  const codes = sendable().filter(k => (!moving || k !== q.place) && !placeLocked(k));
+  if (!codes.length) { toast('No place is Active or Occupied yet, or they are waiting for the tracker. Try again in a moment.'); return; }
+  if (moving && placeLocked(q.place)) { lockedToast(q.place); return; }
   openSheet(`<h2>${moving ? 'Move' : 'Deploy'} ${esc(p.name)}</h2>
     <label>To</label><select id="sp-to">${codes.map(k => `<option value="${esc(k)}">${esc(places()[k].label)} · ${esc(places()[k].name)} (${esc(statusOf(k))}, ${live().filter(x => x.state === 'Deployed' && x.place === k).length} there)</option>`).join('')}</select>
     <label>Role</label><div id="sp-role"></div>
@@ -1515,6 +1691,7 @@ function sendPerson(id) {
 /** Send a lineup to one place (from the place's card): tick people At Base and give each a role. */
 function deployHere(code) {
   const pl = places()[code];
+  if (placeLocked(code)) { lockedToast(code); return; }
   const base = live().filter(q => q.state === BASE_STATE).sort((a, b) => (person(a.id).name || '').localeCompare(person(b.id).name || ''));
   if (!base.length) { toast('Nobody is At Base and deployable.'); return; }
   openSheet(`<h2>Deploy to ${esc(pl.name)}</h2>
@@ -1536,8 +1713,9 @@ function deployHere(code) {
 }
 function moveAll(code) {
   const pl = places()[code];
-  const codes = sendable().filter(k => k !== code);
-  if (!codes.length) { toast('No other place is Active or Occupied.'); return; }
+  if (placeLocked(code)) { lockedToast(code); return; }
+  const codes = sendable().filter(k => k !== code && !placeLocked(k));
+  if (!codes.length) { toast('No other place is Active or Occupied, or they are waiting for the tracker.'); return; }
   openSheet(`<h2>Move everyone at ${esc(pl.name)}</h2><label>To</label><select id="ma-to">${codes.map(k => `<option value="${esc(k)}">${esc(places()[k].label)} · ${esc(places()[k].name)}</option>`).join('')}</select>
     <p class="muted" style="font-size:12px">Leaders keep their role where the new place has it. Standby Teams stay where they are.</p>
     <div class="actions"><button class="dark" id="ma-go">Move all</button><button id="ma-x">Cancel</button></div>`);
@@ -1546,13 +1724,14 @@ function moveAll(code) {
 }
 function setStatus(code, status) {
   const pl = places()[code];
+  if (placeLocked(code)) { lockedToast(code); return; }
   if (status !== 'Inactive' && !hasPin(code)) { toast('Place the pin for ' + pl.name + ' on the map first (Edit Mode, button at the top).'); return; }
   if (status === 'Inactive' && live().some(q => q.state === 'Deployed' && q.place === code)) { toast(pl.name + ' still has volunteers. Move or call them back first.'); return; }
   if (status !== 'Occupied') { queueOp('status', { code, status }, pl.name + ': ' + status); return; }
   const cur = ((data && data.status) || []).find(x => x.code === code) || {};
   openSheet(`<h2>${esc(pl.name)}: Occupied</h2><p class="muted">Another organization holds this station. Our volunteers can go there as Support only.</p>
     <label>Organization *</label><input id="oc-org" value="${esc(cur.organization || '')}" placeholder="e.g. Red Cross">
-    <label>Their personnel there *</label><input id="oc-n" type="number" min="1" value="${esc(cur.personnel || '')}">
+    <label>Number of Personnel *</label><input id="oc-n" type="number" min="1" value="${esc(cur.personnel || '')}">
     <label>Until *</label><div style="display:flex;gap:6px"><select id="oc-h">${[12,1,2,3,4,5,6,7,8,9,10,11].map(h => `<option>${h}</option>`).join('')}</select>
       <select id="oc-m"><option>00</option><option>15</option><option>30</option><option>45</option></select><select id="oc-ap"><option>AM</option><option selected>PM</option></select></div>
     <label class="check"><input type="checkbox" id="oc-unk"> Unknown</label>
@@ -1563,13 +1742,14 @@ function setStatus(code, status) {
     const err = (m) => { $('oc-err').textContent = m; $('oc-err').classList.remove('hidden'); };
     const org = $('oc-org').value.trim(), n = +$('oc-n').value, unk = $('oc-unk').checked;
     if (!org) return err('Type the organization.');
-    if (!(n >= 1)) return err('Type how many of their personnel are there.');
+    if (!(n >= 1)) return err('Type the number of personnel.');
     const until = unk ? 'Unknown' : $('oc-h').value + ':' + $('oc-m').value + ' ' + $('oc-ap').value;
     queueOp('status', { code, status: 'Occupied', organization: org, personnel: n, until }, pl.name + ': Occupied by ' + org);
   };
 }
 function chairsBeds(code) {
   const pl = places()[code], b = boardOf(code) || {};
+  if (placeLocked(code)) { lockedToast(code); return; }
   openSheet(`<h2>${esc(pl.name)}: chairs and beds in use</h2>
     ${pl.chairs ? `<label>Chairs in use (of ${pl.chairs})</label><input id="cb-c" type="number" min="0" max="${pl.chairs}" value="${+b.chairsUsed || 0}">` : ''}
     ${pl.beds ? `<label>Beds in use (of ${pl.beds})</label><input id="cb-b" type="number" min="0" max="${pl.beds}" value="${+b.bedsUsed || 0}">` : ''}
@@ -1634,6 +1814,7 @@ async function sendWaiting() {
       if (!e.refused || ['SIGN_IN', 'NOT_OFFICER', 'SETUP'].indexOf(e.code) !== -1) throw e;   // no internet or sign-in: keep it for later
       refused.push([o, e.message]);
     }
+    opPlaces(o.action, o.data).forEach(c => { if (c) settling[c] = true; });
     queue.ops.shift(); saveQueue();
   }
   if (refused.length > 1) refused.forEach(r => addProblem(r[0].label, r[1]));
@@ -1776,6 +1957,7 @@ async function refresh(manual, first) {
     const needBoot = !data || !data.bootAt || Date.now() - data.bootAt > BOOT_MS || data.date !== ymd(Date.now()) || manual || rosterChanged;
     const res = await call(needBoot ? 'bootstrap' : 'onDuty', {});
     data = Object.assign(data || {}, res, { fetchedAt: Date.now() }, needBoot ? { bootAt: Date.now(), officer: res.officer || (auth && auth.email) || '' } : {});
+    settling = {};   // the tracker's latest answer now shows every action sent before it
     const last = (data.dutyDays || []).filter(d => !d.test).map(d => d.ymd).sort().pop();
     data.lastDutyDay = last || '';
     links = links.filter(l => new Date(l.start).getTime() > Date.now() - 3 * 86400000); store.set('links', links);
@@ -1836,9 +2018,12 @@ function guide() {
     The first entry of the day is a Time in; the next asks before a Time out. Spare IDs ask who is using them. <b>+ New walk-in</b>
     signs up someone without a card (with the consent ticks) and times them in.</p>
     <p><b>Places</b>: click a pin or a row in Places to open its card over the map (× closes it). Up to 3 cards can be open at once:
-    drag a card by its title bar, click it to bring it to the front; opening a 4th closes the oldest; <b>Close all cards</b> closes them all.
+    drag a card by its title bar, click it to bring it to the front; opening a 4th takes the oldest card's spot; <b>Close all</b> in a card's title bar closes them all.
     A place needs its pin on the map before it can be set Active or Occupied.</p>
-    <p><b>Edit Mode</b> (button at the top): places with no pin are listed in a strip along the bottom of the map. Drag one onto the map,
+    <p><b>Legend</b>: click an item (for example Inactive or Position) to highlight those pins and bring them to the top; click it again to clear.
+    <b>Aa</b> (beside the zoom buttons) shows or hides every pin's label; a place card or the pin in Edit Mode hides or shows one label.</p>
+    <p><b>One action at a time per place</b>: while online, a place shows "Waiting for the tracker" until its last action is confirmed (a few seconds); other places still work.</p>
+    <p><b>Edit Mode</b> (button at the top): first choose today's pins or a saved layout. Places with no pin are listed in a strip along the bottom of the map. Drag one onto the map,
     or click it and then click the spot. Drag a pin to move it; click a pin to change its level or take it off the map.
     On bleachers, end-block decks, the courtyard terrace and the planter ledge you are asked <i>On top or underneath?</i>;
     on buildings, <i>Ground floor or upstairs?</i>. Each day starts with the last saved pins. <b>Save and lock</b> (needs internet)
@@ -1896,9 +2081,12 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || sheetLocked) return;
   if (!$('modal').classList.contains('hidden')) closeSheet();
   else if (edit && edit.armed) { edit.armed = ''; renderEditUi(); }
+  else if (legendFocus) setLegend(legendFocus);
 });
 $('btn-edit').onclick = () => edit ? leaveEdit() : enterEdit();
 $('btn-closeall').onclick = closeAllCards;
+document.querySelectorAll('.legend [data-lg]').forEach(x => x.onclick = () => setLegend(x.dataset.lg));
+$('z-lbl').onclick = () => { ui.labels = ui.labels === false; store.set('ui', ui); broadcast(); render(); };
 setInterval(() => { if (!document.hidden) refresh(false); }, POLL_MS);
 setInterval(renderHeader, 30000);
 
