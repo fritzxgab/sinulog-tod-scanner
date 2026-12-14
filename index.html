@@ -21,6 +21,8 @@
   TEST COPY: open the same address with ?test at the end (https://fritzxgab.github.io/sinulog-tod-scanner/?test) for
   test mode: amber TEST banner, its own storage on the phone, and the test tracker's address WEB_APP_TEST.
 
+  v1.3.1 14 Dec 2026 Lookup's Timed in list also shows people timed in today who aren't on this phone's roster yet (TEST
+                     volunteers, walk-ins signed up on another phone or the base laptop).
   v1.3  14 Dec 2026  Opening intro in the uniform colours: the Sto. Niño in gold and red with rays, a crowd of devotees waving their arms toward it, the logo, the yellow-orange-red
                      stripe and "Viva Pit Señor!" (under 3 seconds, a tap skips it). App icons redrawn with the logo centred.
   v1.2  13 Dec 2026  "Spare card" is now "Spare ID". Stays signed in until the day after the last duty day (the
@@ -247,7 +249,7 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '1.3';
+const APP_VERSION = '1.3.1';
 const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);   // test mode: open the address with ?test
 const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
 const PREFIX = TEST ? 'todtest.' : 'tod.';                         // test and real copies never share storage
@@ -326,6 +328,10 @@ function rebuild() {
     if (!p || !p.walkin) return;
     Object.assign(p.walkin, u.fields);
     Object.assign(p, walkinToPerson(u.id, p.walkin, u.consent ? data.dutyYear : p.walkin['Consent Year'], p.pending));
+  });
+  // v1.3.1: people timed in today who aren't on the roster yet (TEST volunteers, walk-ins from another phone or the laptop)
+  if (data && data.date === ymd(Date.now())) (data.people || []).forEach(x => {
+    if (!byId[x.id] && !isSpare(x.id)) byId[x.id] = { id: x.id, name: nameOf(x.id), category: /^@TEST-/.test(x.id) ? 'TEST' : '', type: '', clearance: '', notOnRoster: true };
   });
 }
 function walkinToPerson(id, f, consentYear, isPending) {
