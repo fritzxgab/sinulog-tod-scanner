@@ -18,6 +18,7 @@
   web app address and the new Google Client ID), then upload this file again. The address is the scanner's address plus
   dashboard/ (https://fritzxgab.github.io/sinulog-tod-scanner/dashboard/). TEST COPY: add ?test to the address.
 
+  v0.1.1 14 Dec 2026 Search also finds people timed in today who aren't on the roster yet (TEST volunteers, new walk-ins).
   v0.1  14 Dec 2026  First version (Phase 4, Step 1: live view; deploying, time in and Edit Mode come in Steps 2 and 3).
 -->
 <style>
@@ -188,7 +189,7 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '0.1';
+const APP_VERSION = '0.1.1';
 const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);
 const TV = /[?&]tv\b/.test(location.search);
 const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
@@ -476,7 +477,9 @@ function renderSelected() {
 function renderSearch() {
   const q = $('q').value.trim().toLowerCase();
   if (q.length < 2) { $('results').innerHTML = ''; return; }
-  const list = Object.values(byId).filter(p => p.type !== 'Spare ID' && p.type !== 'Spare Card')
+  // Everyone with an ID, plus anyone timed in today who isn't on the roster yet (pretend TEST volunteers, new walk-ins)
+  const all = Object.values(byId).concat(((data && data.people) || []).filter(x => !byId[x.id]).map(x => ({ id: x.id, name: x.name || x.id })));
+  const list = all.filter(p => p.type !== 'Spare ID' && p.type !== 'Spare Card')
     .filter(p => (p.name + ' ' + p.id + ' ' + (p.nickname || '')).toLowerCase().includes(q))
     .sort((a, b) => a.name.localeCompare(b.name)).slice(0, 30);
   $('results').innerHTML = list.map(p => `<div class="row" data-id="${esc(p.id)}"><span class="nm">${esc(p.name)}</span><small>${esc(p.id)}</small></div>`).join('')
