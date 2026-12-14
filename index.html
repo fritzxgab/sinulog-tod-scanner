@@ -21,6 +21,8 @@
   TEST COPY: open the same address with ?test at the end (https://fritzxgab.github.io/sinulog-tod-scanner/?test) for
   test mode: amber TEST banner, its own storage on the phone, and the test tracker's address WEB_APP_TEST.
 
+  v1.3.2 14 Dec 2026 Golden rule (Fritz): everything in English. The phone's own pop-ups replace the browser's (which showed
+                     in the phone's language); the Google sign-in button is in English; Date of birth is typed (YYYY-MM-DD).
   v1.3.1 14 Dec 2026 Lookup's Timed in list also shows people timed in today who aren't on this phone's roster yet (TEST
                      volunteers, walk-ins signed up on another phone or the base laptop).
   v1.3  14 Dec 2026  Opening intro in the uniform colours: the Sto. Niño in gold and red with rays, a crowd of devotees waving their arms toward it, the logo, the yellow-orange-red
@@ -249,7 +251,7 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '1.3.1';
+const APP_VERSION = '1.3.2';
 const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);   // test mode: open the address with ?test
 const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
 const PREFIX = TEST ? 'todtest.' : 'tod.';                         // test and real copies never share storage
@@ -535,6 +537,12 @@ function feedbackUnlock() { try { audio = audio || new (window.AudioContext || w
 // ---------------- Sheets (pop-ups) ----------------
 function openSheet(html) { $('sheet').innerHTML = html; $('modal').classList.remove('hidden'); busy = true; }
 function closeSheet() { $('modal').classList.add('hidden'); $('sheet').innerHTML = ''; busy = false; }
+/** The scanner's own yes/no pop-up, always in English (golden rule: no browser pop-ups). */
+function ask(title, text, okLabel, fn) {
+  openSheet(`<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="actions"><button id="ak-ok">${esc(okLabel)}</button><button class="ghost" id="ak-x">Cancel</button></div>`);
+  $('ak-ok').onclick = () => { closeSheet(); fn(); };
+  $('ak-x').onclick = closeSheet;
+}
 
 // ---------------- Spare IDs: link to a person ----------------
 function linkFlow(card, t) {
@@ -652,7 +660,7 @@ function updateForm(id) {
     if (kind === 'cat') return `<label>Category (volunteers)</label><select data-h="${h}"><option value=""></option>${catOptions(v)}</select>`;
     if (kind === 'yesno') return `<label>Under 18</label><select data-h="${h}"><option${v !== 'Yes' ? ' selected' : ''}>No</option><option${v === 'Yes' ? ' selected' : ''}>Yes</option></select>`;
     if (kind === 'address' || kind === 'barangay') return `<label>${h}</label><input data-h="${h}" placeholder="${f['Address on File'] === 'Yes' ? 'On file (hidden on phones): type to replace' : 'Not on file'}">`;
-    return `<label>${h}</label><input data-h="${h}" type="${kind === 'date' ? 'date' : 'text'}" ${kind === 'tel' ? 'inputmode="tel"' : ''} value="${esc(v)}">`;
+    return `<label>${h}</label><input data-h="${h}" type="text" ${kind === 'date' ? 'placeholder="YYYY-MM-DD"' : ''} ${kind === 'tel' ? 'inputmode="tel"' : ''} value="${esc(v)}">`;
   };
   openSheet(`<h2>Update details</h2><p class="name">${esc(p.name)}</p>${FULL_FIELDS.map(field).join('')}
     <p class="err hidden" id="u-err"></p>
@@ -665,6 +673,7 @@ function updateForm(id) {
       if ((h === 'Address' || h === 'Barangay') && !v) return;
       if (String(f[h] == null ? '' : f[h]) !== v) out[h] = v;
     });
+    if (out['Date of Birth'] && !/^\d{4}-\d{2}-\d{2}$/.test(out['Date of Birth'])) { $('u-err').textContent = 'Type the date of birth as YYYY-MM-DD, for example 2001-03-25.'; $('u-err').classList.remove('hidden'); return; }
     if ('Mobile' in out && !normMobile(out['Mobile'])) { $('u-err').textContent = 'Type a valid mobile number (09XXXXXXXXX).'; $('u-err').classList.remove('hidden'); return; }
     if ('Mobile' in out) out['Mobile'] = normMobile(out['Mobile']);
     if (!Object.keys(out).length) { toast('Nothing changed.'); openPerson(id); return; }
@@ -730,7 +739,12 @@ function openPerson(id) {
       <button class="ghost" id="pp-x">Close</button></div>`);
   $('pp-x').onclick = closeSheet;
   $('pp-show').onclick = () => {
-    if (!confirm('Sensitive details (health and emergency contact) will be shown, and this view is recorded in the tracker. Do not show or project this screen to others. Continue?')) return;
+    $('pp-sens').innerHTML = `<div class="sens">Sensitive details (health and emergency contact) will be shown, and this view is recorded in the tracker. Do not show or project this screen to others.
+      <div class="row" style="margin-top:8px"><button id="pp-yes">Show them</button><button class="ghost" id="pp-no">Cancel</button></div></div>`;
+    $('pp-no').onclick = () => { $('pp-sens').innerHTML = ''; };
+    $('pp-yes').onclick = showSens;
+  };
+  const showSens = () => {
     queue.views.push({ viewId: 'V-' + dev.code + '-' + uid(), id, time: new Date().toISOString() }); saveQueue(); soonSync();
     const tel = (n) => n ? `<a href="tel:${esc(n)}">${esc(n)}</a>` : '—';
     $('pp-sens').innerHTML = `<div class="sens"><b>Allergies:</b> ${esc(p.allergies || '—')}<br><b>Conditions:</b> ${esc(p.conditions || '—')}<br>
@@ -740,8 +754,9 @@ function openPerson(id) {
     $('pp-show').classList.add('hidden');
   };
   const manual = (action) => {
-    if (!confirm('Record a manual Time ' + action + ' for ' + p.name + ' now (' + hhmm(Date.now()) + ')?')) return;
-    record(id, id, Date.now(), action, ''); feedback('ok'); toast('Manual Time ' + action + ' saved for ' + p.name + '.'); openPerson(id);
+    ask('Manual Time ' + action + '?', 'Record a manual Time ' + action + ' for ' + p.name + ' now (' + hhmm(Date.now()) + ')?', 'Record Time ' + action, () => {
+      record(id, id, Date.now(), action, ''); feedback('ok'); toast('Manual Time ' + action + ' saved for ' + p.name + '.'); openPerson(id);
+    });
   };
   $('pp-in').onclick = () => manual('In');
   $('pp-out').onclick = () => manual('Out');
@@ -777,7 +792,7 @@ const googleOk = () => auth && auth.token && auth.exp * 1000 - 60000 > Date.now(
 const sessionOk = () => session && session.token && session.exp - 60000 > Date.now();
 const tokenOk = () => googleOk() || sessionOk();
 async function showSignInButton(el) {
-  try { await loadGIS(); google.accounts.id.renderButton(el, { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill' }); }
+  try { await loadGIS(); google.accounts.id.renderButton(el, { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill', locale: 'en' }); }
   catch (e) { el.innerHTML = '<p class="err">Google sign-in needs signal. Connect, then reopen the app.</p>'; }
 }
 async function askSignIn() {
@@ -937,11 +952,10 @@ function guide() {
 }
 $('btn-guide').onclick = guide;
 $('btn-sync').onclick = () => syncNow(true);
-$('btn-signout').onclick = () => { if (!confirm('Sign out? Saved scans stay on this phone and are sent after you sign in again.')) return; auth = null; session = null; store.del('auth'); store.del('session'); try { google.accounts.id.disableAutoSelect(); } catch (e) { /* not loaded */ } render(); };
+$('btn-signout').onclick = () => ask('Sign out?', 'Saved scans stay on this phone and are sent after you sign in again.', 'Sign out', () => { auth = null; session = null; store.del('auth'); store.del('session'); try { google.accounts.id.disableAutoSelect(); } catch (e) { /* not loaded */ } render(); });
 $('btn-erase').onclick = () => {
   const n = pending();
-  if (!confirm((n ? n + ' item(s) have not been sent yet and will be lost. ' : '') + 'Erase this phone\'s copy of the roster and sign out?')) return;
-  wipe('manual');
+  ask('Erase this phone?', (n ? n + ' item(s) have not been sent yet and will be lost. ' : '') + 'Erase this phone\'s copy of the roster and sign out?', 'Erase', () => wipe('manual'));
 };
 $('devname').value = dev.name;
 $('devname').onchange = () => { dev.name = $('devname').value.trim(); store.set('dev', dev); render(); };

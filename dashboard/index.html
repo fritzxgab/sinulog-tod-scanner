@@ -18,6 +18,13 @@
   web app address and the new Google Client ID), then upload this file again. The address is the scanner's address plus
   dashboard/ (https://fritzxgab.github.io/sinulog-tod-scanner/dashboard/). TEST COPY: add ?test to the address.
 
+  v0.2.1 14 Dec 2026 Test round 1 fixes (decided by Fritz): the place card opens as a pop-up card over the map instead of
+                     pushing the right column down; Use a Spare ID lists the Spare IDs that are free, with a count that turns
+                     amber when few are left; a lineup the tracker refuses offers only Overridden Deployment or Set as Standby
+                     Team (a Standby Team can't be swapped in until it meets the rules); buttons lock and show "Working…"
+                     while the tracker answers (no double Standby Teams; no answer after 30 seconds = try again); every pop-up
+                     is the dashboard's own, in English (golden rule); a place can't be set Active or Occupied until its pin
+                     is on the map (pins come with Edit Mode, Step 3).
   v0.2  14 Dec 2026  Phase 4, Step 2: actions. Time in / out box (USB QR scanner or typed ID or name; Spare IDs ask who is
                      using them), new walk-ins with consent, Update details, Deploy (one person or a lineup with roles),
                      Move, Call back, Call back all, Move all, place status (Active, Occupied with organization, Inactive),
@@ -118,6 +125,11 @@
   #tio-msg.ok { background:#e7f6ee; color:#14532d; } #tio-msg.warn { background:var(--amber); color:var(--amberText); }
   .pick { max-height:46vh; overflow:auto; border:1px solid var(--line); border-radius:8px; margin-top:8px; }
   .pick .row { cursor:default; } .pick .row select { width:auto; padding:3px 6px; font-size:12px; }
+  #selected { position:absolute; top:12px; right:60px; width:370px; max-height:calc(100% - 70px); overflow:auto; z-index:6;
+              background:#fff; border-radius:10px; box-shadow:0 4px 18px rgba(0,0,0,.28); padding:12px 14px; }
+  #selected h2 { font-size:16px; margin:0; } #selected .x { float:right; padding:2px 9px; }
+  .note { background:var(--band); border-radius:8px; padding:7px 9px; font-size:12.5px; color:var(--slate); margin:6px 0; }
+  .note.warn { background:var(--amber); color:var(--amberText); }
   .pend { font-size:10px; color:var(--amberText); margin-left:4px; }
   /* TV view: big map, summary, alerts; never names or sensitive details */
   body.tv header { height:64px; } body.tv header h1 { font-size:24px; }
@@ -223,7 +235,8 @@
     <input id="tio" placeholder="Scan a card, or type an ID or name" autocomplete="off">
     <div id="tio-res"></div>
     <div id="tio-msg" class="hidden"></div>
-    <div class="btns"><button id="btn-walkin">+ New walk-in</button></div>
+    <div class="btns"><button id="btn-walkin">+ New walk-in</button><button id="btn-spare">Use a Spare ID</button></div>
+    <div id="spare-count" class="note"></div>
     <h3>Counts</h3>
     <div class="cards" id="counts"></div>
     <h3>Filter <span class="muted" style="text-transform:none;letter-spacing:0">(list and map)</span></h3>
@@ -246,12 +259,12 @@
       <span>Dashed = no one yet</span><span>▲ on top · ▼ under or inside</span>
     </div>
     <div class="float layoutbox" id="layoutbox"></div>
+    <div id="selected" class="hidden"></div>
   </div>
 
   <div class="col right">
     <h3>Alerts <span id="alert-count"></span></h3>
     <div id="alerts"></div>
-    <div id="selected"></div>
     <h3>Places</h3>
     <table class="places" style="width:100%;border-collapse:collapse" id="places"></table>
     <div class="tvhide">
@@ -284,7 +297,7 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '0.2';
+const APP_VERSION = '0.2.1';
 const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);
 const TV = /[?&]tv\b/.test(location.search);
 const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
@@ -327,9 +340,16 @@ function toast(msg) {
   if (!t) { t = document.createElement('div'); t.id = 'toast'; t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#121d42;color:#fff;padding:10px 14px;border-radius:10px;z-index:30;max-width:90%;font-size:14px'; document.body.appendChild(t); }
   t.textContent = msg; t.style.display = 'block'; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = 'none', 3500);
 }
-function openSheet(html) { $('sheet').innerHTML = html; $('modal').classList.remove('hidden'); }
-function closeSheet() { $('modal').classList.add('hidden'); $('sheet').innerHTML = ''; }
-$('modal').addEventListener('click', (e) => { if (e.target === $('modal')) closeSheet(); });
+let sheetLocked = false;   // a choice that must be made (no closing by clicking outside or Esc)
+function openSheet(html, locked) { sheetLocked = !!locked; $('sheet').innerHTML = html; $('modal').classList.remove('hidden'); }
+function closeSheet() { sheetLocked = false; $('modal').classList.add('hidden'); $('sheet').innerHTML = ''; }
+$('modal').addEventListener('click', (e) => { if (e.target === $('modal') && !sheetLocked) closeSheet(); });
+/** The dashboard's own yes/no pop-up, always in English (golden rule: no browser pop-ups). */
+function ask(title, text, okLabel, fn) {
+  openSheet(`<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="actions"><button class="dark" id="ak-ok">${esc(okLabel)}</button><button id="ak-x">Cancel</button></div>`);
+  $('ak-ok').onclick = () => { closeSheet(); fn(); };
+  $('ak-x').onclick = closeSheet;
+}
 
 // ---------------- People and places ----------------
 let byId = {};
@@ -415,6 +435,9 @@ function currentLayout() {
   const name = names.indexOf(ui.layout) !== -1 ? ui.layout : names[0];
   return { name, pins: ls[name].pins || [], mapVersion: ls[name].mapVersion };
 }
+/** A place needs its pin on the map before it can be set Active or Occupied (decided by Fritz, 14 Dec 2026). */
+const hasPin = (code) => { const lay = currentLayout(); return !!(lay && lay.pins.some(p => String(p.code).toUpperCase() === code && !isNaN(+p.x) && p.x !== '')); };
+const anyPins = () => { const lay = currentLayout(); return !!(lay && lay.pins.length); };
 function dutyDayLabel() {
   if (!data) return '';
   const days = (data.dutyDays || []).filter(d => !d.test);
@@ -612,7 +635,9 @@ function select(code) { selected = selected === code ? '' : code; renderSelected
 function renderSelected() {
   const box = $('selected');
   const p = places()[selected];
-  if (!selected || !p || TV) { box.innerHTML = ''; return; }
+  if (!selected || !p || TV) { box.innerHTML = ''; box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  const pinned = p.type === 'Base' || hasPin(selected);
   const b = boardOf(selected) || { standbyTeams: [], alerts: [] };
   const st = statusOf(selected);
   const isBase = p.type === 'Base';
@@ -634,23 +659,25 @@ function renderSelected() {
       <div>${mem.map(q => `<a href="#" data-id="${esc(q.id)}">${esc(person(q.id).name)}</a>${q.role && q.role !== 'Member' ? ' (' + esc(q.role) + ')' : ''}`).join(' · ') || '<span class="muted">No one yet.</span>'}</div>
       <div class="btns"><button data-add="${esc(t.id)}">Add people</button><button data-swap="${esc(t.id)}">Swap in</button><button data-rm="${esc(t.id)}">Remove team</button></div></div>`;
   }).join('');
-  const sb = (x, label) => `<button data-st="${x}"${st === x ? ' class="on"' : ''}>${label}</button>`;
-  box.innerHTML = `<h3>Selected: ${esc(p.name)}</h3><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${pills.join('')}${waitingStatus ? '<span class="pend">status waiting to upload</span>' : ''}</div>
+  const sb = (x, label) => `<button data-st="${x}"${st === x ? ' class="on"' : ''}${x !== 'Inactive' && !pinned ? ' disabled title="Place its pin first (Edit Mode)"' : ''}>${label}</button>`;
+  box.innerHTML = `<button class="x" id="sel-x" aria-label="Close">×</button><h2>${esc(p.label)} · ${esc(p.name)}</h2><div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">${pills.join('')}${waitingStatus ? '<span class="pend">status waiting to upload</span>' : ''}</div>
     ${!isBase && st === 'Occupied' && b.occupied ? '<div class="muted" style="margin-bottom:6px">' + esc(b.occupied) + '</div>' : ''}
+    ${isBase || pinned ? '' : '<div class="note warn">No pin on the map yet. Place its pin in Edit Mode (coming in Step 3) before setting it Active or Occupied.</div>'}
     ${isBase ? '' : `<div class="btns" style="margin:0 0 8px">${sb('Active', 'Active')}${sb('Occupied', 'Occupied…')}${sb('Inactive', 'Inactive')}${p.chairs || p.beds ? '<button id="sel-cb">Chairs / beds</button>' : ''}</div>`}
     <table class="lineup">${lines.join('') || '<tr><td colspan="2" class="muted">Nobody here.</td></tr>'}</table>
     ${isBase ? '' : `<div class="btns">${st !== 'Inactive' ? '<button class="dark" id="sel-dep">Deploy here…</button>' : ''}${here.length ? '<button id="sel-mv">Move all…</button><button id="sel-cb-all">Call back all</button>' : ''}</div>`}
     ${isBase ? '' : `${teamHtml}<div class="btns"><button id="sel-team">+ New Standby Team</button><span class="muted" style="font-size:12px;align-self:center">Standby Teams need internet.</span></div>`}`;
+  $('sel-x').onclick = () => select(selected);
   box.querySelectorAll('[data-id]').forEach(a => a.onclick = (e) => { e.preventDefault(); personCard(a.dataset.id); });
   box.querySelectorAll('[data-st]').forEach(x => x.onclick = () => { if (x.dataset.st !== st || x.dataset.st === 'Occupied') setStatus(selected, x.dataset.st); });
   if ($('sel-cb')) $('sel-cb').onclick = () => chairsBeds(selected);
   if ($('sel-dep')) $('sel-dep').onclick = () => deployHere(selected);
   if ($('sel-mv')) $('sel-mv').onclick = () => moveAll(selected);
-  if ($('sel-cb-all')) $('sel-cb-all').onclick = () => { if (confirm('Call back all ' + here.length + ' at ' + p.name + ' to Base?')) queueOp('callBackAll', { code: selected }, 'Call back all from ' + p.name); };
-  if ($('sel-team')) $('sel-team').onclick = () => runNow('createTeam', { for: selected }, 'New Standby Team for ' + p.name);
+  if ($('sel-cb-all')) $('sel-cb-all').onclick = () => { const code = selected; ask('Call back all?', 'Call back all ' + here.length + ' at ' + p.name + ' to Base?', 'Call back all', () => queueOp('callBackAll', { code }, 'Call back all from ' + p.name)); };
+  if ($('sel-team')) $('sel-team').onclick = (e) => runNow('createTeam', { for: selected }, 'New Standby Team for ' + p.name, e.currentTarget);
   box.querySelectorAll('[data-add]').forEach(x => x.onclick = () => online() ? addToTeam(x.dataset.add) : toast('Standby Teams need internet.'));
-  box.querySelectorAll('[data-swap]').forEach(x => x.onclick = () => { const t = teams.find(y => y.id === x.dataset.swap); if (confirm('Swap ' + t.label + ' in at ' + p.name + '? The people there now go back to Base (Support stays on).')) runNow('swap', { team: t.id }, 'Swap ' + t.label + ' in at ' + p.name); });
-  box.querySelectorAll('[data-rm]').forEach(x => x.onclick = () => { const t = teams.find(y => y.id === x.dataset.rm); if (confirm('Remove ' + t.label + '? Its members go back to Base.')) runNow('removeTeam', { team: t.id }, 'Remove ' + t.label); });
+  box.querySelectorAll('[data-swap]').forEach(x => x.onclick = () => { const t = teams.find(y => y.id === x.dataset.swap); ask('Swap in?', 'Swap ' + t.label + ' in at ' + p.name + '? The people there now go back to Base (Support stays on). A team that does not meet the rules is not sent.', 'Swap in', () => runNow('swap', { team: t.id }, 'Swap ' + t.label + ' in at ' + p.name)); });
+  box.querySelectorAll('[data-rm]').forEach(x => x.onclick = () => { const t = teams.find(y => y.id === x.dataset.rm); ask('Remove team?', 'Remove ' + t.label + '? Its members go back to Base.', 'Remove team', () => runNow('removeTeam', { team: t.id }, 'Remove ' + t.label)); });
 }
 function renderSearch() {
   const q = $('q').value.trim().toLowerCase();
@@ -689,7 +716,12 @@ function personCard(id) {
   $('pc-acts').innerHTML = acts.map((a, i) => `<button data-i="${i}"${i === 0 && !/Time out|Update/.test(a[0]) ? ' class="dark"' : ''}>${esc(a[0])}</button>`).join('');
   $('pc-acts').querySelectorAll('[data-i]').forEach(b => b.onclick = acts[+b.dataset.i][1]);
   $('pc-show').onclick = () => {
-    if (!confirm('Sensitive details (health and emergency contact) will be shown, and this view is recorded in the tracker. Make sure this screen is not on the TV or seen by others. Continue?')) return;
+    $('pc-sens').innerHTML = `<div class="note warn">Sensitive details (health and emergency contact) will be shown, and this view is recorded in the tracker. Make sure this screen is not on the TV or seen by others.
+      <div class="btns"><button class="dark" id="pc-yes">Show them</button><button id="pc-no">Cancel</button></div></div>`;
+    $('pc-no').onclick = () => { $('pc-sens').innerHTML = ''; };
+    $('pc-yes').onclick = showSens;
+  };
+  const showSens = () => {
     queue.views.push({ viewId: 'V-' + dev.code + '-' + uid(), id, time: new Date().toISOString() }); store.set('queue', queue); soon();
     $('pc-sens').innerHTML = `<div class="sens"><b>Allergies:</b> ${esc(p.allergies || '—')}<br><b>Conditions:</b> ${esc(p.conditions || '—')}<br>
       <b>Disabilities:</b> ${esc(p.disabilities || '—')}<br><b>Medication:</b> ${esc(p.medication || '—')}<br>
@@ -711,13 +743,23 @@ function queueOp(action, d, label) {
   soon(300);
 }
 /** Standby Teams and Same as yesterday need the tracker's answer straight away, so they need internet. */
-async function runNow(action, d, label) {
-  if (!online()) { toast('Needs internet: ' + label + '.'); return; }
-  try {
-    const r = await call(action, Object.assign({ opId: 'OP-' + dev.code + '-' + uid() }, d));
-    closeSheet(); showResult(label, r);
-  } catch (e) { refusedSheet(label, e.message, e.message && /anyway/i.test(e.message) ? () => runNow(action, Object.assign({}, d, { anyway: true }), label + ' (override)') : null); }
+let working = false;
+/** Locks every button on screen and shows "Working…" while the tracker answers (2 to 5 seconds, up to about 20 when busy). */
+function lockUi(on, btn) {
+  working = on;
+  document.querySelectorAll('#sheet button, #selected button').forEach(b => { if (on) { b.dataset.was = b.disabled ? '1' : ''; b.disabled = true; } else b.disabled = b.dataset.was === '1'; });
+  if (btn) { if (on) { btn.dataset.label = btn.textContent; btn.textContent = 'Working…'; } else if (btn.dataset.label) btn.textContent = btn.dataset.label; }
+}
+/** Standby Teams and Same as yesterday need the tracker's answer straight away, so they need internet. */
+async function runNow(action, d, label, btn) {
+  if (working) { toast('Still working on the last action…'); return null; }
+  if (!online()) { toast('Needs internet: ' + label + '.'); return null; }
+  lockUi(true, btn);
+  let r = null;
+  try { r = await call(action, Object.assign({ opId: 'OP-' + dev.code + '-' + uid() }, d)); lockUi(false, btn); closeSheet(); showResult(label, r); }
+  catch (e) { lockUi(false, btn); refusedSheet(label, e.message); }
   refresh(false);
+  return r;
 }
 function showResult(label, r) {
   const w = (r && r.warnings) || [];
@@ -725,11 +767,41 @@ function showResult(label, r) {
     <div class="actions"><button class="dark" id="rs-ok">OK</button></div>`), $('rs-ok').onclick = closeSheet;
   else toast((r && r.message) || label + ': done.');
 }
-function refusedSheet(label, msg, anyway) {
-  openSheet(`<h2>Not done</h2><p><b>${esc(label)}</b></p><div class="alert">${esc(msg)}</div>
-    <div class="actions">${anyway ? '<button class="amber" id="rf-any">Send anyway (override, logged)</button>' : ''}<button class="dark" id="rf-ok">OK</button></div>`);
-  $('rf-ok').onclick = closeSheet;
-  if (anyway) $('rf-any').onclick = () => { closeSheet(); anyway(); };
+/** A refusal. A lineup the tracker refuses offers only Overridden Deployment or Set as Standby Team (decided by Fritz);
+ *  anything else just says why. */
+function refusedSheet(label, msg, lineup) {
+  msg = String(msg || '').replace(/,? or use Deploy anyway\.?/i, '.').replace(/\s*Use Swap anyway to send them now\.?/i, '');
+  if (!lineup) {
+    openSheet(`<h2>Not done</h2><p><b>${esc(label)}</b></p><div class="alert">${esc(msg)}</div><div class="actions"><button class="dark" id="rf-ok">OK</button></div>`);
+    $('rf-ok').onclick = () => { closeSheet(); nextRefusal(); };
+    return;
+  }
+  openSheet(`<h2>The tracker refused this lineup</h2><p><b>${esc(label)}</b></p><div class="alert">${esc(msg)}</div>
+    <p class="muted" style="font-size:13px"><b>Overridden Deployment</b> sends them anyway, logged as an override.
+    <b>Set as Standby Team</b> keeps them together at Base as a Standby Team for ${esc((places()[lineup.to] || {}).name || lineup.to)}; it can't be swapped in until it meets the rules.</p>
+    <div class="actions"><button class="amber" id="rf-any">Overridden Deployment</button><button class="dark" id="rf-team">Set as Standby Team</button></div>`, true);
+  $('rf-any').onclick = () => { closeSheet(); queueOp(lineup.action, Object.assign({}, lineup.data, { anyway: true }), label + ' (override)'); nextRefusal(); };
+  $('rf-team').onclick = (e) => setAsTeam(lineup, label, e.currentTarget);
+}
+let refusals = [];
+function nextRefusal() { const r = refusals.shift(); if (r) refusedSheet(r[0], r[1], r[2]); }
+/** A refused lineup becomes a new Standby Team for its place, each person keeping their leader role. */
+async function setAsTeam(lineup, label, btn) {
+  if (!online()) { toast('Needs internet: Set as Standby Team.'); return; }
+  lockUi(true, btn);
+  const fails = [];
+  try {
+    const t = await call('createTeam', { for: lineup.to, opId: 'OP-' + dev.code + '-' + uid() });
+    for (let i = 0; i < lineup.ids.length; i++) {
+      const role = ['Team Leader', 'Assistant Team Leader'].indexOf(lineup.roles[i]) !== -1 ? lineup.roles[i] : 'Member';
+      try { await call('standby', { id: lineup.ids[i], team: t.team, role, opId: 'OP-' + dev.code + '-' + uid() }); }
+      catch (e) { fails.push(person(lineup.ids[i]).name + ': ' + e.message); }
+    }
+    lockUi(false, btn); closeSheet();
+    if (fails.length) { fails.forEach(f => addProblem('Set as Standby Team', f)); showResult(label, { message: 'Standby Team made for ' + places()[lineup.to].name + '.', warnings: fails }); }
+    else toast('Standby Team made for ' + places()[lineup.to].name + ' with ' + lineup.ids.length + ' people.');
+  } catch (e) { lockUi(false, btn); toast(e.message); return; }
+  refresh(false); nextRefusal();
 }
 function addProblem(what, error) {
   problems.unshift({ when: new Date().toISOString(), what, error }); problems = problems.slice(0, 40); store.set('problems', problems);
@@ -830,6 +902,30 @@ function record(scanned, holder, action, linkId) {
 }
 
 // ---------------- Spare IDs and walk-ins (the same forms as the scanner) ----------------
+/** Spare IDs: free = not linked, or its holder isn't on duty now. */
+function spareState() {
+  const all = Object.values(byId).filter(p => /^Spare/.test(p.type || '')).map(p => p.id).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const onDuty = {}; live().forEach(q => onDuty[q.id] = true);
+  const free = all.filter(c => { const h = holderOf(c); return !h || !onDuty[h]; });
+  return { all, free };
+}
+function renderSpareCount() {
+  const { all, free } = spareState();
+  const el = $('spare-count');
+  if (!all.length) { el.className = 'note'; el.textContent = 'No Spare IDs made yet (Settings > Spare IDs, then FINAL: Make Spare IDs).'; return; }
+  const low = free.length <= Math.max(3, Math.ceil(all.length * 0.1));
+  el.className = 'note' + (low ? ' warn' : '');
+  el.textContent = 'Spare IDs free: ' + free.length + ' of ' + all.length + (free.length ? (low ? '. Running low.' : '') : '. All in use: sign walk-ins up with + New walk-in (no card needed), or time a registered volunteer in by name.');
+}
+function sparePicker() {
+  const { all, free } = spareState();
+  if (!free.length) { toast(all.length ? 'All Spare IDs are in use. Use + New walk-in, or time a registered volunteer in by name.' : 'No Spare IDs made yet.'); return; }
+  openSheet(`<h2>Use a Spare ID</h2><p class="muted">Pick the number on the card you are handing over. ${free.length} free of ${all.length}.</p>
+    <div class="pick">${free.map(c => { const h = holderOf(c); return `<div class="row" style="cursor:pointer" data-id="${esc(c)}"><span class="nm"><b>${esc(c)}</b></span><small>${h ? 'last with ' + esc(person(h).name) : 'not used yet'}</small></div>`; }).join('')}</div>
+    <div class="actions"><button id="sp-x">Cancel</button></div>`);
+  $('sp-x').onclick = closeSheet;
+  $('sheet').querySelectorAll('[data-id]').forEach(r => r.onclick = () => linkFlow(r.dataset.id));
+}
 function linkFlow(card) {
   openSheet(`<h2>Who is using Spare ID ${esc(card)}?</h2>
     <div class="actions" style="justify-content:flex-start"><button class="dark" id="lk-vol">Volunteer</button><button class="dark" id="lk-doc">Doctor</button><button id="lk-x">Cancel</button></div>`);
@@ -949,7 +1045,7 @@ function updateForm(id) {
     if (kind === 'cat') return `<label>Category (volunteers)</label><select data-h="${h}"><option value=""></option>${catOptions(v)}</select>`;
     if (kind === 'yesno') return `<label>Under 18</label><select data-h="${h}"><option${v !== 'Yes' ? ' selected' : ''}>No</option><option${v === 'Yes' ? ' selected' : ''}>Yes</option></select>`;
     if (kind === 'address' || kind === 'barangay') return `<label>${h}</label><input data-h="${h}" placeholder="${f['Address on File'] === 'Yes' ? 'On file (hidden here): type to replace' : 'Not on file'}">`;
-    return `<label>${h}</label><input data-h="${h}" type="${kind === 'date' ? 'date' : 'text'}" ${kind === 'tel' ? 'inputmode="tel"' : ''} value="${esc(v)}">`;
+    return `<label>${h}</label><input data-h="${h}" type="text" ${kind === 'date' ? 'placeholder="YYYY-MM-DD"' : ''} ${kind === 'tel' ? 'inputmode="tel"' : ''} value="${esc(v)}">`;
   };
   openSheet(`<h2>Update details</h2><p><b>${esc(p.name)}</b></p>${FULL_FIELDS.map(field).join('')}
     <p class="err hidden" id="u-err"></p>
@@ -962,6 +1058,7 @@ function updateForm(id) {
       if ((h === 'Address' || h === 'Barangay') && !v) return;
       if (String(f[h] == null ? '' : f[h]) !== v) out[h] = v;
     });
+    if (out['Date of Birth'] && !/^\d{4}-\d{2}-\d{2}$/.test(out['Date of Birth'])) { $('u-err').textContent = 'Type the date of birth as YYYY-MM-DD, for example 2001-03-25.'; $('u-err').classList.remove('hidden'); return; }
     if ('Mobile' in out && !normMobile(out['Mobile'])) { $('u-err').textContent = 'Type a valid mobile number (09XXXXXXXXX).'; $('u-err').classList.remove('hidden'); return; }
     if ('Mobile' in out) out['Mobile'] = normMobile(out['Mobile']);
     if (!Object.keys(out).length) { toast('Nothing changed.'); personCard(id); return; }
@@ -1035,25 +1132,25 @@ function moveAll(code) {
 }
 function setStatus(code, status) {
   const pl = places()[code];
+  if (status !== 'Inactive' && !hasPin(code)) { toast('Place the pin for ' + pl.name + ' on the map first (Edit Mode, Step 3).'); return; }
   if (status === 'Inactive' && live().some(q => q.state === 'Deployed' && q.place === code)) { toast(pl.name + ' still has volunteers. Move or call them back first.'); return; }
   if (status !== 'Occupied') { queueOp('status', { code, status }, pl.name + ': ' + status); return; }
   const cur = ((data && data.status) || []).find(x => x.code === code) || {};
   openSheet(`<h2>${esc(pl.name)}: Occupied</h2><p class="muted">Another organization holds this station. Our volunteers can go there as Support only.</p>
     <label>Organization *</label><input id="oc-org" value="${esc(cur.organization || '')}" placeholder="e.g. Red Cross">
     <label>Their personnel there *</label><input id="oc-n" type="number" min="1" value="${esc(cur.personnel || '')}">
-    <label>Until *</label><input id="oc-until" type="time">
+    <label>Until *</label><div style="display:flex;gap:6px"><select id="oc-h">${[12,1,2,3,4,5,6,7,8,9,10,11].map(h => `<option>${h}</option>`).join('')}</select>
+      <select id="oc-m"><option>00</option><option>15</option><option>30</option><option>45</option></select><select id="oc-ap"><option>AM</option><option selected>PM</option></select></div>
     <label class="check"><input type="checkbox" id="oc-unk"> Unknown</label>
     <p class="err hidden" id="oc-err"></p>
     <div class="actions"><button class="dark" id="oc-go">Set Occupied</button><button id="oc-x">Cancel</button></div>`);
   $('oc-x').onclick = closeSheet;
   $('oc-go').onclick = () => {
     const err = (m) => { $('oc-err').textContent = m; $('oc-err').classList.remove('hidden'); };
-    const org = $('oc-org').value.trim(), n = +$('oc-n').value, tm = $('oc-until').value, unk = $('oc-unk').checked;
+    const org = $('oc-org').value.trim(), n = +$('oc-n').value, unk = $('oc-unk').checked;
     if (!org) return err('Type the organization.');
     if (!(n >= 1)) return err('Type how many of their personnel are there.');
-    if (!tm && !unk) return err('Pick a time, or tick Unknown.');
-    let until = 'Unknown';
-    if (!unk) { const [h, m] = tm.split(':').map(Number); until = ((h + 11) % 12 + 1) + ':' + String(m).padStart(2, '0') + (h < 12 ? ' AM' : ' PM'); }
+    const until = unk ? 'Unknown' : $('oc-h').value + ':' + $('oc-m').value + ' ' + $('oc-ap').value;
     queueOp('status', { code, status: 'Occupied', organization: org, personnel: n, until }, pl.name + ': Occupied by ' + org);
   };
 }
@@ -1084,11 +1181,13 @@ function addToTeam(team) {
   $('at-x').onclick = closeSheet;
   $('at-q').oninput = () => { const v = $('at-q').value.trim().toLowerCase(); $('at-list').querySelectorAll('[data-id]').forEach(r => r.classList.toggle('hidden', !!v && !r.textContent.toLowerCase().includes(v))); };
   $('at-list').querySelectorAll('[data-id]').forEach(r => r.querySelector('button').onclick = async () => {
-    const b = r.querySelector('button'); b.disabled = true;
+    if (working) { toast('Still working on the last one…'); return; }
+    const b = r.querySelector('button');
     const role = r.querySelector('select').value;
-    if (!online()) { toast('Needs internet.'); b.disabled = false; return; }
-    try { const res = await call('standby', { id: r.dataset.id, team, role, opId: 'OP-' + dev.code + '-' + uid() }); toast(res.message); r.remove(); refresh(false); }
-    catch (e) { toast(e.message); b.disabled = false; }
+    if (!online()) { toast('Needs internet.'); return; }
+    lockUi(true, b);
+    try { const res = await call('standby', { id: r.dataset.id, team, role, opId: 'OP-' + dev.code + '-' + uid() }); lockUi(false, b); toast(res.message); r.remove(); refresh(false); }
+    catch (e) { lockUi(false, b); toast(e.message); }
   });
 }
 
@@ -1124,13 +1223,17 @@ async function sendWaiting() {
     queue.ops.shift(); saveQueue();
   }
   if (refused.length > 1) refused.forEach(r => addProblem(r[0].label, r[1]));
-  if (refused.length === 1) {
-    const [o, msg] = refused[0];
-    refusedSheet(o.label, msg, /anyway/i.test(msg) ? () => queueOp(o.action, Object.assign({}, o.data, { anyway: true }), o.label + ' (override)') : null);
-  } else if (refused.length) {
-    openSheet(`<h2>${refused.length} actions not done</h2>${refused.map(r => `<div class="alert"><b>${esc(r[0].label)}</b>: ${esc(r[1])}</div>`).join('')}
-      <p class="muted">Listed under Menu > Problems too.</p><div class="actions"><button class="dark" id="rf-ok">OK</button></div>`);
-    $('rf-ok').onclick = closeSheet;
+  if (refused.length) {
+    refusals = refused.map(([o, msg]) => {
+      let lineup = null;
+      if (/anyway/i.test(msg) && o.action === 'deploy') lineup = { action: 'deploy', data: o.data, to: o.data.to, ids: o.data.ids || [o.data.id], roles: o.data.roles || [] };
+      if (/anyway/i.test(msg) && o.action === 'moveAll') {
+        const here = peopleNow().filter(q => q.state === 'Deployed' && q.place === o.data.from);
+        lineup = { action: 'moveAll', data: o.data, to: o.data.to, ids: here.map(q => q.id), roles: here.map(q => q.role) };
+      }
+      return [o.label, msg, lineup];
+    });
+    nextRefusal();
   } else if (done.length === 1) showResult(done[0][0].label, done[0][1]);
   else if (done.length) {
     const w = [].concat(...done.map(d => (d[1] && d[1].warnings) || []));
@@ -1161,7 +1264,8 @@ function renderHeader() {
   if (!TV && data && isToday() && (data.dutyDays || []).some(d => d.ymd === data.date)) {
     const pl = places();
     const any = Object.keys(pl).some(k => pl[k].active && pl[k].type !== 'Base' && statusOf(k) !== 'Inactive');
-    if (!any) b.push('<div>All places are Inactive today. Set each place on its card, or copy yesterday\'s.<button id="bn-same">Same as yesterday</button></div>');
+    if (!any && anyPins()) b.push('<div>All places are Inactive today. Set each place on its card, or copy yesterday\'s.<button id="bn-same">Same as yesterday</button></div>');
+    else if (!any) b.push('<div>No pins on the map yet, so no place can be set Active. Pins are placed in Edit Mode (coming in Step 3).</div>');
   }
   if (!TV && problems.length) b.push('<div>' + problems.length + ' problem(s) from saved actions.<button id="bn-pb">Show</button></div>');
   if (lastError && !TV) b.push('<div>' + esc(lastError) + (lastError.indexOf('Sign in') !== -1 ? '<button id="bn-si">Sign in</button>' : '') + '</div>');
@@ -1178,7 +1282,7 @@ function render() {
   rebuild();
   renderHeader();
   if (!data) return;
-  if (!TV) renderCounts();
+  if (!TV) { renderCounts(); renderSpareCount(); }
   renderAlerts();
   renderPlaces();
   renderSelected();
@@ -1214,7 +1318,7 @@ const googleOk = () => auth && auth.token && auth.exp * 1000 - 60000 > Date.now(
 const sessionOk = () => session && session.token && session.exp - 60000 > Date.now();
 const tokenOk = () => googleOk() || sessionOk();
 async function showSignInButton(target) {
-  try { await loadGIS(); google.accounts.id.renderButton(target, { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill' }); }
+  try { await loadGIS(); google.accounts.id.renderButton(target, { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill', locale: 'en' }); }
   catch (e) { target.innerHTML = '<p class="err">Google sign-in needs internet. Connect, then reload.</p>'; }
 }
 function askSignIn() {
@@ -1227,9 +1331,14 @@ function askSignIn() {
 async function call(action, payload) {
   if (!API_URL) throw new Error('The test tracker\'s address is not set yet (CONFIG.WEB_APP_TEST).');
   const cred = googleOk() ? { idToken: auth.token } : { session: session && session.token };
-  const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(Object.assign(cred, { action, data: Object.assign({ device: devName() }, payload || {}) })) });
-  const j = await r.json();
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 30000);
+  let j;
+  try {
+    const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctl.signal,
+      body: JSON.stringify(Object.assign(cred, { action, data: Object.assign({ device: devName() }, payload || {}) })) });
+    j = await r.json();
+  } catch (e) { throw new Error(e.name === 'AbortError' ? 'No answer from the tracker after 30 seconds. Try again' : 'Could not reach the tracker'); }
+  finally { clearTimeout(timer); }
   if (!j.ok) { const e = new Error(j.error || 'The tracker refused the request.'); e.code = j.code; e.refused = true; throw e; }
   if (j.data && j.data.session) { session = j.data.session; store.set('session', session); delete j.data.session; }
   return j.data;
@@ -1305,9 +1414,11 @@ function guide() {
     <p><b>Time in / out</b>: scan a card with the USB QR scanner (it works even when the box isn't clicked) or type an ID or name.
     The first entry of the day is a Time in; the next asks before a Time out. Spare IDs ask who is using them. <b>+ New walk-in</b>
     signs up someone without a card (with the consent ticks) and times them in.</p>
+    <p><b>Places</b>: click a pin or a row in Places to open its card over the map (× closes it). A place needs its pin on the map before it can be set Active or Occupied.</p>
     <p><b>Deploy</b>: on a place's card, <b>Deploy here</b> (tick people At Base, give each a role), <b>Move all</b> or <b>Call back all</b>.
     Click any name for that person's card: Deploy, Move, Call back, Time out, Update details (walk-ins).
-    If the tracker refuses (team size, leaders, buddy system), you can <b>Send anyway</b>, logged as an override.</p>
+    If the tracker refuses a lineup (team size, leaders, buddy system), choose <b>Overridden Deployment</b> (logged) or <b>Set as Standby Team</b>
+    (kept at Base for that place; it can't be swapped in until it meets the rules). Buttons show "Working…" while the tracker answers.</p>
     <p><b>No internet?</b> Time in and out, walk-ins, deploying, moving, calling back and statuses are saved on this laptop,
     shown at once (marked "waiting") and sent in order when online. Standby Teams and Same as yesterday need internet.
     Anything refused later is listed under Menu > Problems.</p>
@@ -1325,12 +1436,13 @@ $('m-guide').onclick = () => { $('menu').classList.add('hidden'); guide(); };
 $('m-same').onclick = () => { $('menu').classList.add('hidden'); sameAsYesterday(); };
 $('m-problems').onclick = () => { $('menu').classList.add('hidden'); showProblems(); };
 function sameAsYesterday() {
-  if (!confirm('Set the places that were Active on the last duty day Active again today?')) return;
-  runNow('sameAsYesterday', {}, 'Same as yesterday');
+  if (!anyPins()) { toast('No pins on the map yet: places can only be set Active once their pins are placed (Edit Mode, Step 3).'); return; }
+  ask('Same as yesterday?', 'Set the places that were Active on the last duty day Active again today?', 'Set them Active', () => runNow('sameAsYesterday', {}, 'Same as yesterday'));
 }
 $('tio').oninput = tioInput;
 $('tio').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); tioEnter(); } });
 $('btn-walkin').onclick = () => walkinForm(null);
+$('btn-spare').onclick = sparePicker;
 // A USB QR scanner types the ID (starting with @) then Enter: catch it even when the box isn't clicked
 document.addEventListener('keydown', (e) => {
   if (TV || e.key !== '@' || !$('modal').classList.contains('hidden')) return;
@@ -1338,15 +1450,14 @@ document.addEventListener('keydown', (e) => {
   if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return;
   $('tio').value = ''; $('tio').focus();
 });
-$('m-signout').onclick = () => { if (!confirm('Sign out? The last copy stays on this laptop until you sign in again.')) return; auth = null; session = null; store.del('auth'); store.del('session'); try { google.accounts.id.disableAutoSelect(); } catch (e) { /* not loaded */ } lastError = 'Signed out. Sign in to keep the dashboard up to date.'; render(); };
+$('m-signout').onclick = () => ask('Sign out?', 'The last copy stays on this laptop until you sign in again.', 'Sign out', () => { auth = null; session = null; store.del('auth'); store.del('session'); try { google.accounts.id.disableAutoSelect(); } catch (e) { /* not loaded */ } lastError = 'Signed out. Sign in to keep the dashboard up to date.'; render(); });
 $('m-erase').onclick = () => {
   const n = pendingCount();
-  if (!confirm((n ? n + ' item(s) have not been sent to the tracker yet and will be lost. ' : '') + 'Erase this laptop\'s copy and sign out?')) return;
-  wipe('manual');
+  ask('Erase this laptop?', (n ? n + ' item(s) have not been sent to the tracker yet and will be lost. ' : '') + 'Erase this laptop\'s copy and sign out?', 'Erase', () => wipe('manual'));
 };
 window.addEventListener('online', () => refresh(false));
 window.addEventListener('offline', render);
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetLocked) closeSheet(); });
 setInterval(() => { if (!document.hidden) refresh(false); }, POLL_MS);
 setInterval(renderHeader, 30000);
 
