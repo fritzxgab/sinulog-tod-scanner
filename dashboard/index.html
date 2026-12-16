@@ -18,6 +18,19 @@
   web app address and the new Google Client ID), then upload this file again. The address is the scanner's address plus
   dashboard/ (https://fritzxgab.github.io/sinulog-tod-scanner/dashboard/). TEST COPY: add ?test to the address.
 
+  v0.4.2 15 Dec 2026 After Fritz's test of v0.4.1 (decided by Fritz; needs back end v0.12.2):
+                     Live view first: every action (deploy, move, call back, statuses, chairs and beds, and now Standby
+                     Teams too: new team, add people, roles, deploy or swap in, remove) shows at once on the laptop and the TV,
+                     and no place waits for the tracker. The dashboard checks the same rules first (team size, leaders, buddy
+                     system, Occupied) and offers Overridden Deployment or Set as Standby Team on the spot.
+                     Batch submissions: everything waiting is sent together about once a minute (or at once with "Send now"
+                     on the header pill, or when 30 actions are waiting), in one request; each action keeps the time it was
+                     done on the laptop.
+                     Standby Teams: "Deploy team" when nobody is at the place (was "Swap in"), "Swap in" when people are
+                     there; each member's role can be changed in the team; readiness is worked out on the laptop.
+                     Chairs and beds: "Chairs and beds…" on every station and position card (capacity and in use).
+                     Walk-ins need a Spare ID (decided by Fritz): the button is "+ Walk-in (Spare ID)", and a walk-in timed in
+                     without a card is asked for one first. Only usable Spare IDs are offered (Settings > Usable Spare IDs).
   v0.4.1 15 Dec 2026 After Fritz's first test of v0.4 (decided by Fritz; needs back end v0.12.1):
                      Faster: an action's answer from the tracker carries the new picture, so the dashboard updates at once
                      instead of asking again; the dashboard checks for changes from phones every 15 seconds (was 30).
@@ -318,7 +331,7 @@
   <span class="day" id="day"></span>
   <span class="grow"></span>
   <span class="pill" id="net"></span>
-  <span class="pill warn hidden tvhide" id="waiting"></span>
+  <span class="pill warn hidden tvhide" id="waiting" style="cursor:pointer" title="Click to send everything waiting now"></span>
   <span class="pill dim tvhide" id="job"></span>
   <button class="tvhide" id="btn-tv">Open TV view</button>
   <button class="tvhide" id="btn-edit" title="Place and move pins on the map">Edit Mode</button>
@@ -351,7 +364,7 @@
     <input id="tio" placeholder="Scan a card, or type an ID or name" autocomplete="off">
     <div id="tio-res"></div>
     <div id="tio-msg" class="hidden"></div>
-    <div class="btns"><button id="btn-walkin">+ Walk-in / Spare ID</button></div>
+    <div class="btns"><button id="btn-walkin">+ Walk-in (Spare ID)</button></div>
     <div id="spare-count" class="note"></div>
     <h3>Counts</h3>
     <div class="cards" id="counts"></div>
@@ -417,12 +430,13 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '0.4.1';
+const APP_VERSION = '0.4.2';
 const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);
 const TV = /[?&]tv\b/.test(location.search);
 const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
 const PREFIX = TEST ? 'dashtest.' : 'dash.';
 const TZ = 'Asia/Manila';
+const BATCH_MS = 60000;   // v0.4.2: actions are sent together about once a minute
 const POLL_MS = 15000, BOOT_MS = 15 * 60000, STALE_MS = 3 * 60000;
 const MAP_VERSION = '1.1';
 if (TV) document.body.classList.add('tv');
@@ -551,6 +565,19 @@ function peopleNow() {
     } else if (o.action === 'callBack') set(d.id, { state: BASE_STATE, place: 'BASE', role: '', team: '' });
     else if (o.action === 'callBackAll') list.filter(p => p.state === 'Deployed' && p.place === d.code).forEach(p => set(p.id, { state: BASE_STATE, place: 'BASE', role: '', team: '' }));
     else if (o.action === 'moveAll') list.filter(p => p.state === 'Deployed' && p.place === d.from).forEach(p => set(p.id, { place: d.to }));
+    else if (o.action === 'standby') {                 // v0.4.2: Standby Teams on the laptop first
+      const tp = teamPlace(d.team), p = find(d.id);
+      if (p && p.state === 'Deployed' && p.role === 'Support' && p.place === tp) set(d.id, { team: d.team, teamRole: d.role || 'Member' });
+      else if (tp) set(d.id, { state: 'On Standby', place: tp, team: d.team, role: d.role || 'Member' });
+    } else if (o.action === 'removeTeam') {
+      list.filter(p => p.team === d.team).forEach(p => p.state === 'On Standby' ? set(p.id, { state: BASE_STATE, place: 'BASE', role: '', team: '' }) : set(p.id, { team: '', teamRole: '' }));
+    } else if (o.action === 'swap') {
+      const tp = teamPlace(d.team);
+      list.filter(p => p.state === 'Deployed' && p.place === tp).forEach(p => p.role === 'Support'
+        ? set(p.id, { role: p.team === d.team && p.teamRole ? p.teamRole : 'Member', team: '', teamRole: '' })
+        : set(p.id, { state: BASE_STATE, place: 'BASE', role: '', team: '' }));
+      list.filter(p => p.state === 'On Standby' && p.team === d.team).forEach(p => set(p.id, { state: 'Deployed', place: tp, team: '' }));
+    }
   });
   return list;
 }
@@ -882,7 +909,7 @@ function renderCounts() {
   const base = L.filter(q => q.state === 'At Base (Deployable)' && f(q)).sort((a, b) => (person(a.id).name || '').localeCompare(person(b.id).name || ''));
   $('base-title').textContent = 'At Base (' + base.length + ')';
   $('base-list').innerHTML = base.map(q => row(q, person(q.id).category || '')).join('') || '<div class="muted">Nobody at Base' + (ui.filter !== 'all' ? ' in this filter' : '') + '.</div>';
-  const teams = {}; ((data && data.teams) || []).forEach(t => teams[t.id] = t);
+  const teams = {}; teamsNow().forEach(t => teams[t.id] = t);
   const sb = L.filter(q => q.state === 'On Standby' && f(q));
   $('standby-title').textContent = 'On standby (' + sb.length + ')';
   $('standby-list').innerHTML = sb.map(q => row(q, (teams[q.team] || {}).label || '')).join('') || '<div class="muted">No Standby Teams yet.</div>';
@@ -1015,15 +1042,17 @@ function renderCard(code, box) {
     <button data-cb="${key}" data-d="-1" style="padding:0 8px"${usedOf(code, key) <= 0 ? ' disabled' : ''}>−</button><b>${usedOf(code, key)}/${cap}</b>
     <button data-cb="${key}" data-d="1" style="padding:0 8px"${usedOf(code, key) >= cap ? ' disabled' : ''}>+</button></span>` : '';
   const cbRow = isBase ? '' : (p.chairs || p.beds) ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px">${cb('chairsUsed', p.chairs, 'Chairs in use')}${cb('bedsUsed', p.beds, 'Beds in use')}</div>`
-    : p.type === 'Station' ? '<div class="muted" style="font-size:12px;margin:0 0 8px">No chairs or beds set. Add them in Edit Mode > Places….</div>' : '';
+    : '';
   const waitingStatus = queue.ops.some(o => o.action === 'status' && o.data.code === code);
-  const teams = ((data && data.teams) || []).filter(t => t.place === code);
+  const teams = teamsNow().filter(t => t.place === code);
+  const roleOpts = (p.roles || []).filter(r => r === 'Team Leader' || r === 'Assistant Team Leader').concat(['Member']);
   const teamHtml = teams.map(t => {
-    const info = (b.standbyTeams || []).find(x => x.id === t.id);
-    const mem = live().filter(q => q.team === t.id && (q.state === 'On Standby' || q.state === 'Deployed'));
-    return `<div style="margin-top:8px;padding:8px;background:var(--band);border-radius:8px;font-size:13px"><b>${esc(t.label)}</b>${info ? ':' + esc(String(info.text).split(':').slice(1).join(':')) : ''}
-      <div>${mem.map(q => `<a href="#" data-id="${esc(q.id)}">${esc(person(q.id).name)}</a>${q.role && q.role !== 'Member' ? ' (' + esc(q.role) + ')' : ''}`).join(' · ') || '<span class="muted">No one yet.</span>'}</div>
-      <div class="btns"><button data-add="${esc(t.id)}">Add people</button><button data-swap="${esc(t.id)}">Swap in</button><button data-rm="${esc(t.id)}">Remove team</button></div></div>`;
+    const ti = teamInfo(t);
+    return `<div style="margin-top:8px;padding:8px;background:var(--band);border-radius:8px;font-size:13px"><b>${esc(t.label)}</b>
+      ${ti.ready ? '<span class="status s-Active">Ready</span>' : '<span class="tag warn">' + esc(ti.text) + '</span>'}
+      <table class="lineup">${ti.mem.map(q => `<tr><td><select data-tr="${esc(t.id)}" data-who="${esc(q.id)}" style="width:auto;padding:2px 4px;font-size:12px">${roleOpts.map(r => `<option${ti.roleIn(q) === r ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select></td>
+        <td><a href="#" data-id="${esc(q.id)}">${esc(person(q.id).name)}</a>${q.state === 'Deployed' ? ' <small class="muted">(Support here now)</small>' : ''}</td></tr>`).join('') || '<tr><td colspan="2" class="muted">No one yet.</td></tr>'}</table>
+      <div class="btns"><button data-add="${esc(t.id)}">Add people</button><button class="dark" data-swap="${esc(t.id)}">${here.length ? 'Swap in' : 'Deploy team'}</button><button data-rm="${esc(t.id)}">Remove team</button></div></div>`;
   }).join('');
   const lv = subOf(code);
   if (lv) pills.push(`<span class="pill" style="background:var(--band)">${esc(lv)}</span>`);
@@ -1037,10 +1066,10 @@ function renderCard(code, box) {
     ${locked ? '<div class="note wait">Waiting for the tracker to confirm the last action here. Other places still work.</div>' : ''}
     ${isBase || pinned ? '' : '<div class="note warn">No pin on the map yet. Place its pin in Edit Mode (button at the top) before setting it Active or Occupied.</div>'}
     ${cbRow}
-    ${isBase ? '' : `<div class="btns" style="margin:0 0 8px">${sb('Active', 'Active')}${p.type === 'Station' ? sb('Occupied', 'Occupied…') : ''}${sb('Inactive', 'Inactive')}${p.chairs || p.beds ? '<button data-act="cb">Chairs / beds</button>' : ''}</div>`}
+    ${isBase ? '' : `<div class="btns" style="margin:0 0 8px">${sb('Active', 'Active')}${p.type === 'Station' ? sb('Occupied', 'Occupied…') : ''}${sb('Inactive', 'Inactive')}<button data-act="cb">Chairs and beds…</button></div>`}
     <table class="lineup">${lines.join('') || '<tr><td colspan="2" class="muted">Nobody here.</td></tr>'}</table>
     ${isBase ? '' : `<div class="btns">${st !== 'Inactive' ? '<button class="dark" data-act="dep">Deploy here…</button>' : ''}${here.length ? '<button data-act="mv">Move all…</button><button data-act="cball">Call back all</button>' : ''}</div>`}
-    ${isBase ? '' : `${teamHtml}<div class="btns"><button data-act="team">+ New Standby Team</button><span class="muted" style="font-size:12px;align-self:center">Standby Teams need internet.</span></div>`}
+    ${isBase ? '' : `${teamHtml}<div class="btns"><button data-act="team">+ New Standby Team</button></div>`}
     <div class="btns"><button data-act="lbl">${labelShown(code) ? 'Hide its label on the map' : 'Show its label on the map'}</button></div>`;
   const act = (k) => box.querySelector('[data-act="' + k + '"]');
   act('x').onclick = () => closeCard(code);
@@ -1054,10 +1083,11 @@ function renderCard(code, box) {
   if (act('dep')) act('dep').onclick = () => deployHere(code);
   if (act('mv')) act('mv').onclick = () => moveAll(code);
   if (act('cball')) act('cball').onclick = () => { ask('Call back all?', 'Call back all ' + here.length + ' at ' + p.name + ' to Base?', 'Call back all', () => queueOp('callBackAll', { code }, 'Call back all from ' + p.name)); };
-  if (act('team')) act('team').onclick = (e) => runNow('createTeam', { for: code }, 'New Standby Team for ' + p.name, e.currentTarget);
-  box.querySelectorAll('[data-add]').forEach(x => x.onclick = () => online() ? addToTeam(x.dataset.add) : toast('Standby Teams need internet.'));
-  box.querySelectorAll('[data-swap]').forEach(x => x.onclick = () => { const t = teams.find(y => y.id === x.dataset.swap); ask('Swap in?', 'Swap ' + t.label + ' in at ' + p.name + '? The people there now go back to Base (Support stays on). A team that does not meet the rules is not sent.', 'Swap in', () => runNow('swap', { team: t.id }, 'Swap ' + t.label + ' in at ' + p.name)); });
-  box.querySelectorAll('[data-rm]').forEach(x => x.onclick = () => { const t = teams.find(y => y.id === x.dataset.rm); ask('Remove team?', 'Remove ' + t.label + '? Its members go back to Base.', 'Remove team', () => runNow('removeTeam', { team: t.id }, 'Remove ' + t.label)); });
+  if (act('team')) act('team').onclick = () => queueOp('createTeam', { for: code, id: newTeamId(code) }, 'New Standby Team for ' + p.name);
+  box.querySelectorAll('[data-add]').forEach(x => x.onclick = () => addToTeam(x.dataset.add));
+  box.querySelectorAll('[data-tr]').forEach(x => x.onchange = () => setTeamRole(x.dataset.tr, x.dataset.who, x.value));
+  box.querySelectorAll('[data-swap]').forEach(x => x.onclick = () => sendTeam(teams.find(y => y.id === x.dataset.swap), here.length));
+  box.querySelectorAll('[data-rm]').forEach(x => x.onclick = () => { const t = teams.find(y => y.id === x.dataset.rm); ask('Remove team?', 'Remove ' + t.label + '? Its members go back to Base.', 'Remove team', () => queueOp('removeTeam', { team: t.id }, 'Remove ' + t.label)); });
 }
 /**
  * The TV's read-only place card (v0.4, decided by Fritz): the place's description, status and head count, and the names
@@ -1077,11 +1107,11 @@ function renderTvCard(code, box) {
   const nameCell = (q) => esc(person(q.id).name || q.name) + (isDoctor(person(q.id)) ? ' <span class="tag doc">Doctor</span>' : '');
   const lines = here.map(q => `<tr><td>${esc(isBase ? 'At Base' : q.role || 'Member')}</td><td>${nameCell(q)}${since(q)}</td></tr>`);
   if (!isBase && st !== 'Occupied' && (p.roles || []).indexOf('Team Leader') !== -1 && !here.some(q => q.role === 'Team Leader')) lines.unshift('<tr><td>Team Leader</td><td>—</td></tr>');
-  const teams = ((data && data.teams) || []).filter(t => t.place === code).map(t => {
+  const teams = teamsNow().filter(t => t.place === code).map(t => {
     // Standby members, plus Support volunteers already here who were named to this team (v0.12 teamRole)
     const mem = live().filter(q => q.team === t.id && (q.state === 'On Standby' || q.state === 'Deployed')).sort(byRole);
-    const info = (b.standbyTeams || []).find(x => x.id === t.id);
-    const ready = info ? (info.ready ? '<span class="status s-Active">Ready</span>' : '<span class="tag warn" style="font-size:.8em">' + esc(String(info.text).split(':').slice(1).join(':').trim()) + '</span>') : '';
+    const ti = teamInfo(t);
+    const ready = ti.ready ? '<span class="status s-Active">Ready</span>' : '<span class="tag warn" style="font-size:.8em">' + esc(ti.text) + '</span>';
     const roleOf = (q) => q.state === 'Deployed' ? (q.teamRole || 'Member') + ' (Support here now)' : q.role || 'Member';
     return `<div style="margin-top:10px;padding:8px;background:var(--band);border-radius:8px"><b>${esc(t.label)}</b> <span class="muted">(waiting at Base)</span> ${ready}
       <table class="lineup">${mem.map(q => `<tr><td>${esc(roleOf(q))}</td><td>${nameCell(q)}</td></tr>`).join('') || '<tr><td colspan="2" class="muted">No one yet.</td></tr>'}</table></div>`;
@@ -1151,7 +1181,7 @@ function personCard(id) {
   openSheet(`<h2>${esc(p.name || id)}</h2>
     <table class="lineup"><tr><td>ID</td><td>${esc(id)}</td></tr><tr><td>Title</td><td>${esc(p.category || '—')}</td></tr>
     <tr><td>Clearance</td><td>${esc(p.clearance || '—')}</td></tr><tr><td>Status</td><td>${esc(state)}${q && q.timeIn ? ' · in at ' + hhmm(q.timeIn) : ''}${q && q.pending ? '<span class="pend">waiting to upload</span>' : ''}</td></tr>
-    <tr><td>Place</td><td>${esc(pl ? pl.name + (q.role ? ' · ' + q.role : '') : q && q.state === 'On Standby' ? ((data.teams || []).find(t => t.id === q.team) || {}).label || 'Standby' : '—')}</td></tr></table>
+    <tr><td>Place</td><td>${esc(pl ? pl.name + (q.role ? ' · ' + q.role : '') : q && q.state === 'On Standby' ? (teamsNow().find(t => t.id === q.team) || {}).label || 'Standby' : '—')}</td></tr></table>
     <div>${p.minor === 'Yes' ? '<span class="tag minor">Minor</span>' : ''}</div>
     <div id="pc-sens"></div>
     <div class="btns" id="pc-acts"></div>
@@ -1566,7 +1596,7 @@ function removeBlock(code) {
   if (!p || p.type === 'Base') return 'Base can\'t be removed.';
   if (statusOf(code) !== 'Inactive') return 'Set ' + p.name + ' Inactive first.';
   if (live().some(q => q.state === 'Deployed' && q.place === code)) return p.name + ' still has volunteers. Move or call them back first.';
-  if (((data && data.teams) || []).some(t => t.place === code)) return p.name + ' still has a Standby Team. Remove it first.';
+  if (teamsNow().some(t => t.place === code)) return p.name + ' still has a Standby Team. Remove it first.';
   return '';
 }
 function placesSheet() {
@@ -1861,7 +1891,41 @@ async function doSave(named, btn, onlyNamed) {
 // While online, a place waits for the tracker to confirm its last action before it takes another; other places still
 // work. With no internet nothing is locked: actions are saved on the laptop and sent in order, as before.
 let busyPlaces = {}, settling = {};
-function teamPlace(id) { const t = ((data && data.teams) || []).find(x => x.id === id); return t ? t.place : ''; }
+/** The place a team is for, including teams made on this laptop and teams already used up or removed. */
+function teamPlace(id) {
+  const t = ((data && data.teams) || []).find(x => x.id === id);
+  if (t) return t.place;
+  const o = queue.ops.find(x => x.action === 'createTeam' && x.data.id === id);
+  return o ? o.data.for : '';
+}
+/** Live Standby Teams: the tracker's, plus those made on this laptop, minus those removed or used here (v0.4.2). */
+function teamsNow() {
+  let list = ((data && data.teams) || []).map(t => Object.assign({}, t));
+  queue.ops.forEach(o => {
+    if (o.action === 'createTeam') list.push({ id: o.data.id, place: o.data.for, pending: true });
+    else if (o.action === 'removeTeam' || o.action === 'swap') list = list.filter(t => t.id !== o.data.team);
+  });
+  const per = {};
+  list.forEach(t => { const n = per[t.place] = (per[t.place] || 0) + 1; t.letter = String.fromCharCode(64 + n); t.label = 'Standby ' + t.letter + ' for ' + t.place; });
+  return list;
+}
+function newTeamId(code) {
+  const d = new Date(), p2 = (n) => String(n).padStart(2, '0');
+  return 'T' + String(d.getFullYear()).slice(2) + p2(d.getMonth() + 1) + p2(d.getDate()) + '-' + p2(d.getHours()) + p2(d.getMinutes()) + p2(d.getSeconds()) +
+    '-' + dev.code + Math.floor(Math.random() * 1000) + '-' + code;
+}
+/** A team's people (standby members and Support there named to it) and whether it meets the place's rules. */
+function teamInfo(t) {
+  const pl = places()[t.place] || { roles: [] };
+  const mem = live().filter(q => q.team === t.id && (q.state === 'On Standby' || q.state === 'Deployed'));
+  const roleIn = (q) => q.state === 'Deployed' ? (q.teamRole || 'Member') : (q.role || 'Member');
+  const size = mem.length, min = Math.max(pl.min || 0, size ? 0 : 1);
+  const missing = ['Team Leader', 'Assistant Team Leader'].filter(r => (pl.roles || []).indexOf(r) !== -1 && !mem.some(q => roleIn(q) === r));
+  const parts = [];
+  if (min && size < min) parts.push(size + ' of ' + min);
+  if (missing.length) parts.push('needs ' + missing.join(' and '));
+  return { mem, roleIn, ready: !parts.length, text: parts.length ? parts.join(', ') : 'ready (' + size + ')' };
+}
 function opPlaces(action, d) {
   d = d || {};
   if (action === 'status' || action === 'callBackAll') return [d.code];
@@ -1871,10 +1935,8 @@ function opPlaces(action, d) {
   if (action === 'swap' || action === 'removeTeam' || action === 'standby') return [teamPlace(d.team)];
   return [];
 }
-function placeLocked(code) {
-  if (!navigator.onLine) return false;
-  return !!busyPlaces[code] || !!settling[code] || queue.ops.some(o => opPlaces(o.action, o.data).indexOf(code) !== -1);
-}
+/** v0.4.2: places never wait for the tracker any more (live view first). */
+function placeLocked(code) { return false; }
 function lockedToast(code) { toast((places()[code] || {}).name + ' is waiting for the tracker to confirm its last action. Other places still work.'); }
 
 // ---------------- Actions (Step 2) ----------------
@@ -1882,12 +1944,17 @@ function lockedToast(code) { toast((places()[code] || {}).name + ' is waiting fo
 // and sent to the tracker in order as soon as there is internet. The tracker still checks every rule when it arrives.
 const REPEAT_MS = 5 * 60000, MID_MS = 30 * 60000;
 const online = () => navigator.onLine && tokenOk();
+const mkOp = (action, d, label) => ({ opId: 'OP-' + dev.code + '-' + uid(), action, data: d, label, at: new Date().toISOString() });
+/** v0.4.2: an action shows at once and waits on this laptop; everything waiting is sent together (about once a minute). */
 function queueOp(action, d, label) {
-  queue.ops.push({ opId: 'OP-' + dev.code + '-' + uid(), action, data: d, label, at: new Date().toISOString() });
+  queue.ops.push(mkOp(action, d, label));
   saveQueue(); closeSheet(); render();
-  toast(navigator.onLine ? label + '…' : label + ': saved on this laptop, sent when online.');
-  soon(300);
+  toast(label + (navigator.onLine ? '' : ' (no internet: sent when online)'));
 }
+/** The same without closing the open pop-up (adding people one by one). */
+function pushOp(action, d, label) { queue.ops.push(mkOp(action, d, label)); saveQueue(); render(); }
+let lastSend = 0, forceSend = false;
+function sendNow() { forceSend = true; refresh(false); }
 /** Standby Teams and Same as yesterday need the tracker's answer straight away, so they need internet. */
 let working = false;
 let freshNow = null;   // v0.4.1: the newest day picture an action's answer carried (saves a second request)
@@ -1935,34 +2002,26 @@ function refusedSheet(label, msg, lineup) {
     $('rf-ok').onclick = () => { closeSheet(); nextRefusal(); };
     return;
   }
-  openSheet(`<h2>The tracker refused this lineup</h2><p><b>${esc(label)}</b></p><div class="alert">${esc(msg)}</div>
+  openSheet(`<h2>This lineup breaks a rule</h2><p><b>${esc(label)}</b></p><div class="alert">${esc(msg)}</div>
     <p class="muted" style="font-size:13px"><b>Overridden Deployment</b> sends them anyway, logged as an override.
     <b>Set as Standby Team</b> keeps them together at Base as a Standby Team for ${esc((places()[lineup.to] || {}).name || lineup.to)}; it can't be swapped in until it meets the rules.</p>
     <div class="actions"><button class="amber" id="rf-any">Overridden Deployment</button><button class="dark" id="rf-team">Set as Standby Team</button></div>`, true);
   $('rf-any').onclick = () => { closeSheet(); queueOp(lineup.action, Object.assign({}, lineup.data, { anyway: true }), label + ' (override)'); nextRefusal(); };
-  $('rf-team').onclick = (e) => setAsTeam(lineup, label, e.currentTarget);
+  $('rf-team').onclick = () => setAsTeam(lineup, label);
 }
 let refusals = [];
 function nextRefusal() { const r = refusals.shift(); if (r) refusedSheet(r[0], r[1], r[2]); }
-/** A refused lineup becomes a new Standby Team for its place, each person keeping their leader role. */
-async function setAsTeam(lineup, label, btn) {
-  if (!online()) { toast('Needs internet: Set as Standby Team.'); return; }
-  busyPlaces[lineup.to] = true;
-  lockUi(true, btn);
-  const fails = [];
-  try {
-    const t = await call('createTeam', { for: lineup.to, opId: 'OP-' + dev.code + '-' + uid() });
-    for (let i = 0; i < lineup.ids.length; i++) {
-      const role = ['Team Leader', 'Assistant Team Leader'].indexOf(lineup.roles[i]) !== -1 ? lineup.roles[i] : 'Member';
-      try { await call('standby', { id: lineup.ids[i], team: t.team, role, opId: 'OP-' + dev.code + '-' + uid() }); }
-      catch (e) { fails.push(person(lineup.ids[i]).name + ': ' + e.message); }
-    }
-    lockUi(false, btn); closeSheet();
-    if (fails.length) { fails.forEach(f => addProblem('Set as Standby Team', f)); showResult(label, { message: 'Standby Team made for ' + places()[lineup.to].name + '.', warnings: fails }); }
-    else toast('Standby Team made for ' + places()[lineup.to].name + ' with ' + lineup.ids.length + ' people.');
-  } catch (e) { lockUi(false, btn); toast(e.message); delete busyPlaces[lineup.to]; return; }
-  delete busyPlaces[lineup.to]; settling[lineup.to] = true;
-  refresh(false); nextRefusal();
+/** A refused lineup becomes a new Standby Team for its place, each person keeping their leader role (on the laptop first). */
+function setAsTeam(lineup, label) {
+  const id = newTeamId(lineup.to), pl = places()[lineup.to];
+  queue.ops.push(mkOp('createTeam', { for: lineup.to, id }, 'New Standby Team for ' + pl.name));
+  lineup.ids.forEach((pid, i) => {
+    const role = ['Team Leader', 'Assistant Team Leader'].indexOf(lineup.roles[i]) !== -1 ? lineup.roles[i] : 'Member';
+    queue.ops.push(mkOp('standby', { id: pid, team: id, role }, person(pid).name + ' to the new Standby Team'));
+  });
+  saveQueue(); closeSheet(); render();
+  toast('Standby Team made for ' + pl.name + ' with ' + lineup.ids.length + ' people.');
+  nextRefusal();
 }
 function addProblem(what, error) {
   problems.unshift({ when: new Date().toISOString(), what, error }); problems = problems.slice(0, 40); store.set('problems', problems);
@@ -2024,6 +2083,8 @@ function decide(scanned, holder, linkId) {
   const p = person(holder);
   const known = !!byId[holder] || /^@TEST-/.test(holder) || peopleNow().some(x => x.id === holder);
   const q = peopleNow().find(x => x.id === holder);
+  // Walk-ins need a Spare ID (decided by Fritz, 15 Dec 2026): one timed in without a card is asked for one first
+  if (!q && isWalkin(p) && !linkId && !spareState().all.some(c => holderOf(c) === holder)) { needSpare(holder); return; }
   const warns = [];
   if (p.clearance && !/^Cleared/.test(p.clearance)) warns.push('Not cleared' + (p.reason ? ': ' + p.reason : ''));
   if (p.minor === 'Yes') warns.push('Minor');
@@ -2035,7 +2096,7 @@ function decide(scanned, holder, linkId) {
     const go = () => { record(scanned, holder, 'In', linkId); tioMsg('<b>Time in</b> · ' + esc(p.name) + ' · ' + hhmm(t) + tag, warns.length > 0); };
     if (known) { go(); return; }
     openSheet(`<h2>Unknown ID</h2><p><b>${esc(holder)}</b> is not on this laptop's copy of the roster.</p>
-      <p class="muted">If the ID card is new, refresh first (Menu > Refresh now). A walk-in without a card: use + Walk-in / Spare ID.</p>
+      <p class="muted">If the ID card is new, refresh first (Menu > Refresh now). A walk-in without a card: use + Walk-in (Spare ID).</p>
       <div class="actions"><button id="uk-in">Time in anyway</button><button class="dark" id="uk-x">Cancel</button></div>`);
     $('uk-in').onclick = () => { closeSheet(); go(); };
     $('uk-x').onclick = closeSheet;
@@ -2065,7 +2126,7 @@ function record(scanned, holder, action, linkId) {
 // ---------------- Spare IDs and walk-ins (the same forms as the scanner) ----------------
 /** Spare IDs: free = not linked, or its holder isn't on duty now. */
 function spareState() {
-  const all = Object.values(byId).filter(p => /^Spare/.test(p.type || '')).map(p => p.id).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const all = Object.values(byId).filter(p => /^Spare/.test(p.type || '') && p.usable !== false).map(p => p.id).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const onDuty = {}; live().forEach(q => onDuty[q.id] = true);
   const free = all.filter(c => { const h = holderOf(c); return !h || !onDuty[h]; });
   return { all, free };
@@ -2076,16 +2137,25 @@ function renderSpareCount() {
   if (!all.length) { el.className = 'note'; el.textContent = 'No Spare IDs made yet (Settings > Spare IDs, then FINAL: Make Spare IDs).'; return; }
   const low = free.length <= Math.max(3, Math.ceil(all.length * 0.1));
   el.className = 'note' + (low ? ' warn' : '');
-  el.textContent = 'Spare IDs free: ' + free.length + ' of ' + all.length + (free.length ? (low ? '. Running low.' : '') : '. All in use: sign walk-ins up with + Walk-in / Spare ID (no card needed), or time a registered volunteer in by name.');
+  el.textContent = 'Spare IDs free: ' + free.length + ' of ' + all.length + (free.length ? (low ? '. Running low.' : '') : '. All in use: walk-ins need a Spare ID, so time one out or raise Settings > Usable Spare IDs.');
 }
 function sparePicker() {
   const { all, free } = spareState();
-  if (!free.length) { toast(all.length ? 'All Spare IDs are in use. Use + Walk-in / Spare ID without a card, or time a registered volunteer in by name.' : 'No Spare IDs made yet.'); return; }
+  if (!free.length) { toast(all.length ? 'All Spare IDs are in use. Walk-ins need a Spare ID: time one out first, or raise Settings > Usable Spare IDs.' : 'No Spare IDs made yet.'); return; }
   openSheet(`<h2>Use a Spare ID</h2><p class="muted">Pick the number on the card you are handing over. ${free.length} free of ${all.length}.</p>
     <div class="pick">${free.map(c => { const h = holderOf(c); return `<div class="row" style="cursor:pointer" data-id="${esc(c)}"><span class="nm"><b>${esc(c)}</b></span><small>${h ? 'last with ' + esc(person(h).name) : 'not used yet'}</small></div>`; }).join('')}</div>
     <div class="actions"><button id="sp-x">Cancel</button></div>`);
   $('sp-x').onclick = closeSheet;
   $('sheet').querySelectorAll('[data-id]').forEach(r => r.onclick = () => linkFlow(r.dataset.id));
+}
+function needSpare(holder) {
+  const { all, free } = spareState();
+  if (!free.length) { toast('Walk-ins need a Spare ID, and none is free' + (all.length ? '.' : ' (none made yet).')); return; }
+  openSheet(`<h2>${esc(person(holder).name)} needs a Spare ID</h2><p class="muted">Walk-ins are timed in with a Spare ID card. Pick the card you are handing over. ${free.length} free.</p>
+    <div class="pick">${free.map(c => `<div class="row" style="cursor:pointer" data-id="${esc(c)}"><span class="nm"><b>${esc(c)}</b></span></div>`).join('')}</div>
+    <div class="actions"><button id="ns-x">Cancel</button></div>`);
+  $('ns-x').onclick = closeSheet;
+  $('sheet').querySelectorAll('[data-id]').forEach(r => r.onclick = () => { closeSheet(); makeLink(r.dataset.id, holder); });
 }
 function linkFlow(card) {
   openSheet(`<h2>Who is using Spare ID ${esc(card)}?</h2>
@@ -2241,6 +2311,89 @@ const sendable = () => Object.keys(places()).filter(k => places()[k].active && p
   .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 const roleSelect = (code, sel) => `<select>${roleChoices(code).map(r => `<option${r === sel ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select>`;
 /** Send one person (from their card): pick the place and role. Works for At Base (Deploy) and Deployed (Move). */
+/**
+ * The tracker's deploy rules, checked on the laptop first (v0.4.2): Inactive places, Occupied = Support only and the buddy
+ * system, an empty place needs a full lineup (its minimum, at least 2), and each leader role once.
+ * Returns { error } (never allowed) or { problems, roles } (problems can be overridden or turned into a Standby Team).
+ */
+function deployCheck(ids, roles, to) {
+  const pl = places()[to], st = statusOf(to);
+  if (!pl) return { error: 'Unknown place.' };
+  if (st === 'Inactive') return { error: pl.name + ' is Inactive today.' };
+  roles = roles.slice();
+  const already = live().filter(q => q.state === 'Deployed' && q.place === to && ids.indexOf(q.id) === -1);
+  const total = already.length + ids.length, problems = [];
+  if (st === 'Occupied') {
+    for (let i = 0; i < roles.length; i++) {
+      if (roles[i] !== 'Member' && roles[i] !== 'Support') return { error: pl.name + ' is Occupied: our volunteers go there as Support only.' };
+      roles[i] = 'Support';
+    }
+    if (already.filter(q => q.role === 'Support').length + ids.length < 2) problems.push('Buddy system: Support goes in twos or threes');
+  } else if (!already.length) {
+    const need = Math.max(pl.min || 0, 2);
+    if (total < need) problems.push(pl.name + ' needs at least ' + need + ' (sending ' + total + ')');
+  }
+  const placed = already.map(q => ({ id: q.id, role: q.role }));
+  for (let i = 0; i < roles.length; i++) {
+    const r = roles[i];
+    if (r === 'Team Leader' || r === 'Assistant Team Leader') {
+      if ((pl.roles || []).indexOf(r) === -1) return { error: pl.name + ' has no ' + r + ' role.' };
+      const t = placed.find(x => x.role === r);
+      if (t) return { error: r + ' is already ' + person(t.id).name + '.' };
+    }
+    placed.push({ id: ids[i], role: r });
+  }
+  return { problems, roles };
+}
+function tryDeploy(ids, roles, to, label) {
+  const c = deployCheck(ids, roles, to);
+  if (c.error) { refusedSheet(label, c.error); return; }
+  const d = { ids, roles: c.roles, to };
+  if (c.problems.length) { refusedSheet(label, c.problems.join('. ') + '.', { action: 'deploy', data: d, to, ids, roles: c.roles }); return; }
+  queueOp('deploy', d, label);
+}
+function tryMoveAll(from, to, label) {
+  const here = live().filter(q => q.state === 'Deployed' && q.place === from);
+  const dest = places()[to], occupied = statusOf(to) === 'Occupied', taken = {};
+  live().filter(q => q.state === 'Deployed' && q.place === to).forEach(q => { taken[q.role] = true; });
+  const roles = here.map(q => {
+    if (occupied) return 'Support';
+    const r = q.role === 'Support' ? 'Member' : q.role;
+    if ((r === 'Team Leader' || r === 'Assistant Team Leader') && ((dest.roles || []).indexOf(r) === -1 || taken[r])) return 'Member';
+    if (r === 'Team Leader' || r === 'Assistant Team Leader') taken[r] = true;
+    return r || 'Member';
+  });
+  const ids = here.map(q => q.id);
+  const c = deployCheck(ids, roles, to);
+  if (c.error) { refusedSheet(label, c.error); return; }
+  if (c.problems.length) { refusedSheet(label, c.problems.join('. ') + '.', { action: 'moveAll', data: { from, to }, to, ids, roles: c.roles }); return; }
+  queueOp('moveAll', { from, to }, label);
+}
+/** A role inside a Standby Team (v0.4.2): each leader role once per team. */
+function setTeamRole(teamId, id, role) {
+  const t = teamsNow().find(x => x.id === teamId);
+  if (!t) return;
+  const ti = teamInfo(t);
+  const other = (role === 'Team Leader' || role === 'Assistant Team Leader') && ti.mem.find(q => q.id !== id && ti.roleIn(q) === role);
+  if (other) { toast(role + ' is already ' + person(other.id).name + '. Change theirs first.'); render(); return; }
+  pushOp('standby', { id, team: teamId, role }, person(id).name + ': ' + role + ' in ' + t.label);
+  toast(person(id).name + ' is now ' + role + ' in ' + t.label + '.');
+}
+/** "Deploy team" (nobody at the place) or "Swap in" (the people there go back to Base; Support stays on). */
+function sendTeam(t, hereCount) {
+  if (!t) return;
+  const pl = places()[t.place], st = statusOf(t.place), ti = teamInfo(t);
+  if (st === 'Inactive') { toast('Set ' + pl.name + ' Active first.'); return; }
+  if (!ti.mem.length) { toast(t.label + ' has nobody yet. Add people first.'); return; }
+  const verb = hereCount ? 'Swap in' : 'Deploy team';
+  const go = (anyway) => {
+    if (st === 'Occupied') queue.ops.push(mkOp('status', { code: t.place, status: 'Active' }, pl.name + ': Active (taken over)'));
+    queueOp('swap', anyway ? { team: t.id, anyway: true } : { team: t.id }, verb + ': ' + t.label + (anyway ? ' (override)' : ''));
+  };
+  const what = hereCount ? 'The ' + hereCount + ' there now go back to Base (Support stays on).' : 'Nobody is there now.';
+  if (ti.ready) ask(verb + '?', verb + ': send ' + t.label + ' (' + ti.mem.length + ') to ' + pl.name + '? ' + what, verb, () => go(false));
+  else ask(t.label + ' is not ready', t.label + ': ' + ti.text + '. Send them anyway? It is logged as an override. ' + what, 'Send anyway (override)', () => go(true));
+}
 function sendPerson(id) {
   const p = person(id), q = peopleNow().find(x => x.id === id);
   const moving = q && q.state === 'Deployed';
@@ -2257,7 +2410,7 @@ function sendPerson(id) {
   $('sp-x').onclick = closeSheet;
   $('sp-go').onclick = () => {
     const to = $('sp-to').value, role = $('sp-role').querySelector('select').value;
-    queueOp('deploy', { ids: [id], roles: [role], to }, (moving ? 'Move ' : 'Deploy ') + p.name + ' to ' + places()[to].name);
+    tryDeploy([id], [role], to, (moving ? 'Move ' : 'Deploy ') + p.name + ' to ' + places()[to].name);
   };
 }
 /** Send a lineup to one place (from the place's card): tick people At Base and give each a role. */
@@ -2279,7 +2432,7 @@ function deployHere(code) {
   $('dh-go').onclick = () => {
     const pick = rows().filter(r => r.querySelector('input').checked);
     if (!pick.length) { toast('Tick at least one person.'); return; }
-    queueOp('deploy', { ids: pick.map(r => r.dataset.id), roles: pick.map(r => r.querySelector('select').value), to: code },
+    tryDeploy(pick.map(r => r.dataset.id), pick.map(r => r.querySelector('select').value), code,
       'Deploy ' + pick.length + ' to ' + pl.name);
   };
 }
@@ -2292,7 +2445,7 @@ function moveAll(code) {
     <p class="muted" style="font-size:12px">Leaders keep their role where the new place has it. Standby Teams stay where they are.</p>
     <div class="actions"><button class="dark" id="ma-go">Move all</button><button id="ma-x">Cancel</button></div>`);
   $('ma-x').onclick = closeSheet;
-  $('ma-go').onclick = () => { const to = $('ma-to').value; queueOp('moveAll', { from: code, to }, 'Move all from ' + pl.name + ' to ' + places()[to].name); };
+  $('ma-go').onclick = () => { const to = $('ma-to').value; tryMoveAll(code, to, 'Move all from ' + pl.name + ' to ' + places()[to].name); };
 }
 function setStatus(code, status) {
   const pl = places()[code];
@@ -2332,26 +2485,36 @@ function cbStep(code, key, delta) {
   if (v === usedOf(code, key)) return;
   const d = { code, status: statusOf(code) }; d[key] = v;
   queue.ops.push({ opId: 'OP-' + dev.code + '-' + uid(), action: 'status', data: d, label: p.name + ': ' + (key === 'chairsUsed' ? 'chairs' : 'beds') + ' in use ' + v, at: new Date().toISOString() });
-  saveQueue(); render(); soon(600);
+  saveQueue(); render();
 }
 function chairsBeds(code) {
-  const pl = places()[code], b = boardOf(code) || {};
-  if (placeLocked(code)) { lockedToast(code); return; }
-  openSheet(`<h2>${esc(pl.name)}: chairs and beds in use</h2>
-    ${pl.chairs ? `<label>Chairs in use (of ${pl.chairs})</label><input id="cb-c" type="number" min="0" max="${pl.chairs}" value="${+b.chairsUsed || 0}">` : ''}
-    ${pl.beds ? `<label>Beds in use (of ${pl.beds})</label><input id="cb-b" type="number" min="0" max="${pl.beds}" value="${+b.bedsUsed || 0}">` : ''}
+  const pl = places()[code];
+  openSheet(`<h2>${esc(pl.name)}: chairs and beds</h2>
+    <div style="display:flex;gap:10px"><div style="flex:1"><label>Chairs (capacity)</label><input id="cb-cc" type="number" min="0" value="${pl.chairs || 0}"></div>
+    <div style="flex:1"><label>Chairs in use</label><input id="cb-c" type="number" min="0" value="${usedOf(code, 'chairsUsed')}"></div></div>
+    <div style="display:flex;gap:10px"><div style="flex:1"><label>Beds (capacity)</label><input id="cb-bc" type="number" min="0" value="${pl.beds || 0}"></div>
+    <div style="flex:1"><label>Beds in use</label><input id="cb-b" type="number" min="0" value="${usedOf(code, 'bedsUsed')}"></div></div>
+    <p class="muted" style="font-size:12px">A new capacity is saved in the tracker at once (needs internet). Chairs and beds in use also work offline; use − and + on the card for quick changes.</p>
+    <p class="err hidden" id="cb-err"></p>
     <div class="actions"><button class="dark" id="cb-go">Save</button><button id="cb-x">Cancel</button></div>`);
   $('cb-x').onclick = closeSheet;
-  $('cb-go').onclick = () => {
-    const d = { code, status: statusOf(code) };
-    if ($('cb-c')) d.chairsUsed = +$('cb-c').value || 0;
-    if ($('cb-b')) d.bedsUsed = +$('cb-b').value || 0;
-    queueOp('status', d, pl.name + ': chairs and beds');
+  $('cb-go').onclick = async (e) => {
+    const cc = Math.max(0, +$('cb-cc').value || 0), bc = Math.max(0, +$('cb-bc').value || 0);
+    const c = Math.max(0, +$('cb-c').value || 0), bb = Math.max(0, +$('cb-b').value || 0);
+    if (c > cc || bb > bc) { $('cb-err').textContent = 'In use can\'t be more than the capacity.'; $('cb-err').classList.remove('hidden'); return; }
+    if (cc !== (pl.chairs || 0) || bc !== (pl.beds || 0)) {
+      const r = await runNow('savePlace', { code, chairs: cc, beds: bc }, pl.name + ': chairs and beds capacity', e.currentTarget);
+      if (!r) return;
+      afterPlaces(r);
+    }
+    if (c !== usedOf(code, 'chairsUsed') || bb !== usedOf(code, 'bedsUsed')) queueOp('status', { code, status: statusOf(code), chairsUsed: c, bedsUsed: bb }, pl.name + ': chairs and beds in use');
+    else closeSheet();
   };
 }
 // Standby Teams (need internet)
 function addToTeam(team) {
-  const t = ((data && data.teams) || []).find(x => x.id === team);
+  const t = teamsNow().find(x => x.id === team);
+  if (!t) return;
   const base = live().filter(q => q.state === BASE_STATE || (q.state === 'Deployed' && q.place === t.place && q.role === 'Support'))
     .sort((a, b) => (person(a.id).name || '').localeCompare(person(b.id).name || ''));
   if (!base.length) { toast('Nobody is At Base.'); return; }
@@ -2361,14 +2524,13 @@ function addToTeam(team) {
     <div class="actions"><button class="dark" id="at-x">Done</button></div>`);
   $('at-x').onclick = closeSheet;
   $('at-q').oninput = () => { const v = $('at-q').value.trim().toLowerCase(); $('at-list').querySelectorAll('[data-id]').forEach(r => r.classList.toggle('hidden', !!v && !r.textContent.toLowerCase().includes(v))); };
-  $('at-list').querySelectorAll('[data-id]').forEach(r => r.querySelector('button').onclick = async () => {
-    if (working) { toast('Still working on the last one…'); return; }
-    const b = r.querySelector('button');
-    const role = r.querySelector('select').value;
-    if (!online()) { toast('Needs internet.'); return; }
-    lockUi(true, b);
-    try { const res = await call('standby', { id: r.dataset.id, team, role, opId: 'OP-' + dev.code + '-' + uid() }); lockUi(false, b); toast(res.message); r.remove(); refresh(false); }
-    catch (e) { lockUi(false, b); toast(e.message); }
+  $('at-list').querySelectorAll('[data-id]').forEach(r => r.querySelector('button').onclick = () => {
+    const role = r.querySelector('select').value, ti = teamInfo(t);
+    const other = (role === 'Team Leader' || role === 'Assistant Team Leader') && ti.mem.find(q => ti.roleIn(q) === role);
+    if (other) { toast(role + ' is already ' + person(other.id).name + '.'); return; }
+    pushOp('standby', { id: r.dataset.id, team, role }, person(r.dataset.id).name + ' to ' + t.label);
+    toast(person(r.dataset.id).name + ' added to ' + t.label + '.');
+    r.remove();
   });
 }
 
@@ -2393,16 +2555,17 @@ async function sendWaiting() {
     if (take.walkins.length || take.updates.length || take.links.length) rosterChanged = true;
     saveQueue();
   }
+  // v0.4.2: the actions go together in one request (40 at a time); the tracker answers each one and sends the new picture
   const done = [], refused = [];
   while (queue.ops.length) {
-    const o = queue.ops[0];
-    try { const res = await call(o.action, Object.assign({ opId: o.opId }, o.data)); if (res && res.now) freshNow = res.now; done.push([o, res]); }
-    catch (e) {
-      if (!e.refused || ['SIGN_IN', 'NOT_OFFICER', 'SETUP'].indexOf(e.code) !== -1) throw e;   // no internet or sign-in: keep it for later
-      refused.push([o, e.message]);
-    }
-    opPlaces(o.action, o.data).forEach(c => { if (c) settling[c] = true; });
-    queue.ops.shift(); saveQueue();
+    const chunk = queue.ops.slice(0, 40);
+    const res = await call('batch', { ops: chunk.map(o => ({ opId: o.opId, action: o.action, data: o.data, at: o.at })) }, 120000);
+    if (res && res.now) freshNow = res.now;
+    const byOp = {}; ((res && res.results) || []).forEach(r => { byOp[r.opId] = r; });
+    chunk.forEach(o => { const r = byOp[o.opId]; if (!r) return; if (r.ok) done.push([o, r]); else refused.push([o, r.error]); });
+    const answered = chunk.filter(o => byOp[o.opId]).map(o => o.opId);
+    queue.ops = queue.ops.filter(o => answered.indexOf(o.opId) === -1); saveQueue();
+    if (!answered.length) break;
   }
   if (refused.length > 1) refused.forEach(r => addProblem(r[0].label, r[1]));
   if (refused.length) {
@@ -2416,11 +2579,10 @@ async function sendWaiting() {
       return [o.label, msg, lineup];
     });
     nextRefusal();
-  } else if (done.length === 1) showResult(done[0][0].label, done[0][1]);
+  } else if (done.length === 1 && ((done[0][1] || {}).warnings || []).length) showResult(done[0][0].label, done[0][1]);
   else if (done.length) {
     const w = [].concat(...done.map(d => (d[1] && d[1].warnings) || []));
-    if (w.length) showResult(done.length + ' actions sent', { message: done.length + ' actions sent to the tracker.', warnings: w });
-    else toast(done.length + ' actions sent to the tracker.');
+    if (w.length) showResult(done.length + ' actions recorded', { message: done.length + ' actions recorded in the tracker.', warnings: w });
   }
   return rosterChanged;
 }
@@ -2435,7 +2597,9 @@ function renderHeader() {
   $('net').className = 'pill ' + (!navigator.onLine ? 'off' : fresh ? 'ok' : 'warn');
   $('net').textContent = (!navigator.onLine ? 'Offline' : refreshing ? 'Updating…' : 'Online') + (data && data.fetchedAt ? ' · updated ' + hhmm(data.fetchedAt) : '');
   const n = pendingCount();
-  $('waiting').textContent = n + ' waiting to upload'; $('waiting').classList.toggle('hidden', !n);
+  const left = Math.max(0, Math.ceil((lastSend + BATCH_MS - Date.now()) / 1000));
+  $('waiting').innerHTML = esc(n + ' waiting · sends ' + (navigator.onLine ? (left ? 'in ' + left + ' s' : 'now') : 'when online')) + ' · <u>Send now</u>';
+  $('waiting').classList.toggle('hidden', !n);
   $('job').textContent = data && data.lastJob ? 'Background job ' + hhmm(data.lastJob) : 'Background job: no run yet';
   $('tv-clock').textContent = hhmm(Date.now());
   const b = [];
@@ -2516,10 +2680,10 @@ function askSignIn() {
 }
 
 // ---------------- Talking to the tracker ----------------
-async function call(action, payload) {
+async function call(action, payload, waitMs) {
   if (!API_URL) throw new Error('The test tracker\'s address is not set yet (CONFIG.WEB_APP_TEST).');
   const cred = googleOk() ? { idToken: auth.token } : { session: session && session.token };
-  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 30000);
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), waitMs || 30000);
   let j;
   try {
     const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctl.signal,
@@ -2541,7 +2705,12 @@ async function refresh(manual, first) {
   refreshing = true; lastError = ''; renderHeader();
   try {
     freshNow = null;
-    const rosterChanged = await sendWaiting();
+    let rosterChanged = false;
+    if (manual || forceSend || Date.now() - lastSend >= BATCH_MS || queue.ops.length >= 30) {
+      forceSend = false;
+      rosterChanged = await sendWaiting();
+      lastSend = Date.now();
+    }
     const needBoot = !data || !data.bootAt || Date.now() - data.bootAt > BOOT_MS || data.date !== ymd(Date.now()) || manual || rosterChanged;
     // v0.4.1: when the last action's answer already carried the new picture, no second request is needed
     const res = !needBoot && freshNow ? freshNow : await call(needBoot ? 'bootstrap' : 'onDuty', {});
@@ -2604,7 +2773,7 @@ function guide() {
     <p><b>Every place starts each day Inactive</b> until an officer sets it: click a pin or a row in Places, then Active, Occupied or
     Inactive on its card. <b>Same as yesterday</b> copies yesterday's Active places (in the Menu, and on the reminder bar).</p>
     <p><b>Time in / out</b>: scan a card with the USB QR scanner (it works even when the box isn't clicked) or type an ID or name.
-    The first entry of the day is a Time in; the next asks before a Time out. Spare IDs ask who is using them. <b>+ Walk-in / Spare ID</b> asks whether a Spare ID card is handed over; without one it
+    The first entry of the day is a Time in; the next asks before a Time out. Spare IDs ask who is using them. <b>+ Walk-in (Spare ID)</b>: walk-ins always get a Spare ID card; pick the card, then the person or a new walk-in, who
     signs up someone without a card (with the consent ticks) and times them in.</p>
     <p><b>Places</b>: click a pin or a row in Places to open its card over the map (× closes it). Up to 3 cards can be open at once:
     drag a card by its title bar, click it to bring it to the front; opening a 4th takes the oldest card's spot; <b>Close all</b> in a card's title bar closes them all.
@@ -2632,8 +2801,10 @@ function guide() {
     Click any name for that person's card: Deploy, Move, Call back, Time out, Update details (walk-ins).
     If the tracker refuses a lineup (team size, leaders, buddy system), choose <b>Overridden Deployment</b> (logged) or <b>Set as Standby Team</b>
     (kept at Base for that place; it can't be swapped in until it meets the rules). Buttons show "Working…" while the tracker answers.</p>
-    <p><b>No internet?</b> Time in and out, walk-ins, deploying, moving, calling back and statuses are saved on this laptop,
-    shown at once (marked "waiting") and sent in order when online. Standby Teams and Same as yesterday need internet.
+    <p><b>Live view first</b>: every action (time in and out, walk-ins, deploying, moving, calling back, statuses, chairs and beds,
+    Standby Teams) shows at once and is checked against the same rules as the tracker. Everything waiting is sent together about
+    once a minute (the amber pill at the top says when; click it to <b>Send now</b>), and each action keeps the time you did it.
+    With no internet it simply waits. Same as yesterday, Places… and saving pins need internet.
     Anything refused later is listed under Menu > Problems.</p>
     <p><b>TV view</b>: opens a second window for the TV. It starts the same as this screen (map position, labels, legend,
     filter, markups), then keeps its own settings: move the mouse onto the TV's top bar for its control strip (zoom, Recenter, Labels,
@@ -2663,7 +2834,9 @@ function sameAsYesterday() {
 }
 $('tio').oninput = tioInput;
 $('tio').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); tioEnter(); } });
-$('btn-walkin').onclick = walkinStart;
+$('btn-walkin').onclick = sparePicker;
+$('waiting').onclick = sendNow;
+setInterval(() => { if (pendingCount()) renderHeader(); }, 5000);
 /** One button (v0.4.1): a Spare ID card handed over, or a walk-in signed up without a card. */
 function walkinStart() {
   const { all, free } = spareState();

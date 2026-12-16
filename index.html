@@ -21,6 +21,9 @@
   TEST COPY: open the same address with ?test at the end (https://fritzxgab.github.io/sinulog-tod-scanner/?test) for
   test mode: amber TEST banner, its own storage on the phone, and the test tracker's address WEB_APP_TEST.
 
+  v1.3.3 15 Dec 2026 Batch submissions (decided by Fritz): scans, walk-ins, Spare ID links and updates are sent together at
+                     most every 20 seconds (was 2.5 seconds after each scan), to save the tracker's run time. Each scan keeps
+                     the time it was made, so the tracker records the real time in and out. Sync now still sends at once.
   v1.3.2 14 Dec 2026 Golden rule (Fritz): everything in English. The phone's own pop-ups replace the browser's (which showed
                      in the phone's language); the Google sign-in button is in English; Date of birth is typed (YYYY-MM-DD).
   v1.3.1 14 Dec 2026 Lookup's Timed in list also shows people timed in today who aren't on this phone's roster yet (TEST
@@ -251,7 +254,7 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '1.3.2';
+const APP_VERSION = '1.3.3';
 const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);   // test mode: open the address with ?test
 const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
 const PREFIX = TEST ? 'todtest.' : 'tod.';                         // test and real copies never share storage
@@ -815,7 +818,8 @@ async function call(action, payload) {
   return j.data;
 }
 let syncing = false, syncTimer = 0, lastError = '';
-function soonSync() { clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(false), 2500); }
+const SYNC_BATCH_MS = 20000;   // v1.3.3: everything waiting goes together, at most every 20 seconds
+function soonSync() { if (syncTimer) return; syncTimer = setTimeout(() => { syncTimer = 0; syncNow(false); }, SYNC_BATCH_MS); }
 async function syncNow(manual) {
   if (syncing) return;
   if (!navigator.onLine) { if (manual) toast('No signal: everything stays saved on this phone.'); render(); return; }
