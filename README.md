@@ -13,7 +13,7 @@ The top level and `dashboard/` both have files named `index.html` and `sw.js`. T
 ## Changing a page
 
 1. Edit the file.
-2. In the same folder, raise `VERSION` in `sw.js`. Phones and laptops only notice an update when that number changes. The card maker has no `sw.js`.
+2. In the same folder, raise `VERSION` in `sw.js`, and set `APP_VERSION` in `index.html` to the same number. Phones and laptops only notice an update when that number changes. The card maker has no `sw.js`.
 3. Commit with a note that says what changed.
 
 To undo a change, revert its commit.
