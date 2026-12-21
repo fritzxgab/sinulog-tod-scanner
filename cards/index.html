@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" href="../icon-192.png">
+<title>SLSCI ID card maker</title>
+<!--
+  ID card maker for the Sinulog Tour of Duty (Surf Life Saving Cebu). Phase 5.
+  Paste the IDs tab of the tracker, check the preview, print. Nothing is uploaded or saved: the names stay in this page
+  and are gone when it is closed. The QR code on a card holds only the ID, exactly like the tracker's QR Code column.
+  HANDOVER: nothing to change here each year (the title, year and return line are typed on the page).
+
+  v0.1 22 Dec 2026  First draft (Phase R, for Fritz to review): two card sizes, volunteer, doctor and Spare ID cards.
+  qrcode.js: qrcode-generator 1.4.4 by Kazuhiko Arase (MIT licence).
+-->
+<style>
+  :root { --navy:#1b2a5c; --sun:linear-gradient(90deg,#fdc82e 0 33.3%,#f78c1e 33.3% 66.6%,#dc2828 66.6%); --muted:#64748b; --line:#cbd5e1; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 Roboto, system-ui, "Segoe UI", Arial, sans-serif; color:#1f2937; background:#eef1f5; }
+  header { background:var(--navy); color:#fff; padding:12px 20px; display:flex; gap:12px; align-items:center; border-bottom:5px solid #f78c1e; }
+  header img { width:40px; height:40px; background:#fff; border-radius:50%; } header h1 { font-size:19px; margin:0; }
+  .tool { max-width:980px; margin:18px auto; background:#fff; border-radius:12px; padding:18px 20px; }
+  .tool h2 { font-size:16px; margin:18px 0 6px; } .tool h2:first-child { margin-top:0; }
+  ol { margin:4px 0 8px; padding-left:22px; } p { margin:4px 0 8px; }
+  textarea { width:100%; min-height:110px; font:13px/1.4 ui-monospace, Consolas, monospace; padding:8px; border:1px solid #94a3b8; border-radius:8px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:10px 14px; }
+  label { font-size:13px; display:block; } label.c { display:flex; gap:8px; align-items:center; font-size:14px; }
+  input[type=text], select { width:100%; font:inherit; padding:7px 9px; border:1px solid #94a3b8; border-radius:7px; margin-top:3px; background:#fff; }
+  button { font:inherit; padding:9px 16px; border-radius:8px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  button.main { background:var(--navy); color:#fff; border-color:var(--navy); } button:disabled { opacity:.5; cursor:not-allowed; }
+  .btns { display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; }
+  #msg { margin-top:12px; } #msg div { padding:8px 11px; border-radius:8px; margin-bottom:6px; background:#f1f5f9; } #msg .warn { background:#fdecc8; color:#7c4a03; }
+  .muted { color:var(--muted); font-size:13px; }
+  /* Sheets of A4 */
+  .page { width:210mm; height:297mm; margin:14px auto; background:#fff; box-shadow:0 1px 6px rgba(0,0,0,.25); display:grid; align-content:center; justify-content:center; page-break-after:always; break-after:page; overflow:hidden; }
+  .page.large { grid-template-columns:repeat(2,90mm); grid-auto-rows:130mm; } .page.small { grid-template-columns:repeat(3,58mm); grid-auto-rows:90mm; }
+  .card { position:relative; border:.2mm dashed #94a3b8; overflow:hidden; display:flex; flex-direction:column; align-items:center; text-align:center; --u:1mm; }
+  .small .card { --u:.66mm; }
+  .card .top { width:100%; background:var(--navy); color:#fff; display:flex; align-items:center; gap:calc(var(--u)*3); padding:calc(var(--u)*4) calc(var(--u)*5); text-align:left; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .card .top img { width:calc(var(--u)*15); height:calc(var(--u)*15); background:#fff; border-radius:50%; }
+  .card .org { font-size:calc(var(--u)*3.7); line-height:1.2; } .card .ev { font-size:calc(var(--u)*4.7); font-weight:700; line-height:1.2; }
+  .card .sun { width:100%; height:calc(var(--u)*2.4); background:var(--sun); -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .card .nm { width:100%; padding:calc(var(--u)*3.5) calc(var(--u)*5) 0; height:calc(var(--u)*27); display:flex; flex-direction:column; justify-content:center; }
+  .card .fam { font-weight:800; line-height:1.08; font-size:calc(var(--u)*9); overflow-wrap:break-word; } .card .fst { font-size:calc(var(--u)*6); line-height:1.15; margin-top:calc(var(--u)*.8); overflow-wrap:break-word; }
+  .card .qr { width:calc(var(--u)*53); height:calc(var(--u)*53); } .card .qr svg { width:100%; height:100%; display:block; }
+  .card .id { font-size:calc(var(--u)*6); font-weight:700; letter-spacing:.02em; margin-top:calc(var(--u)*.5); }
+  .card .cat { margin-top:auto; width:100%; padding:calc(var(--u)*2.2) calc(var(--u)*3); font-size:calc(var(--u)*5); font-weight:700; color:#fff; background:#334155; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .card.doc .cat { background:#0e7c86; } .card.spare .cat { background:#a16207; }
+  .card .ret { font-size:calc(var(--u)*2.9); color:#334155; padding:calc(var(--u)*1.4) calc(var(--u)*4); min-height:calc(var(--u)*6.6); line-height:1.25; }
+  .write { border-bottom:.3mm solid #334155; width:88%; margin:calc(var(--u)*9) auto 0; }
+  @page { size:A4; margin:0; }
+  @media print { body { background:#fff; } header, .tool { display:none; } .page { margin:0; box-shadow:none; } .page:last-child { break-after:auto; page-break-after:auto; } }
+</style>
+</head>
+<body>
+<header><img src="../logo.png" alt=""><h1>ID card maker · Sinulog Tour of Duty</h1></header>
+<div class="tool">
+  <h2>1. Paste the IDs</h2>
+  <ol>
+    <li>Open the tracker and go to the <b>IDs</b> tab.</li>
+    <li>Click any cell, press <b>Ctrl+A</b> to select the table, then <b>Ctrl+C</b> to copy.</li>
+    <li>Click the box below and press <b>Ctrl+V</b>.</li>
+  </ol>
+  <textarea id="in" placeholder="Paste here. The first row must be the headers: ID, Name, Email, Category, Type…" spellcheck="false"></textarea>
+  <p class="muted">Nothing is uploaded or saved. Emails are ignored. Close the page when you are done.</p>
+  <h2>2. Choose what to print</h2>
+  <div class="grid">
+    <div><label class="c"><input type="checkbox" id="k-vol" checked> Volunteers</label><label class="c"><input type="checkbox" id="k-doc" checked> Doctors</label><label class="c"><input type="checkbox" id="k-spare" checked> Spare IDs</label></div>
+    <label>Card size<select id="size"><option value="large">Large, 90 × 130 mm (4 on a page)</option><option value="small">Small, 58 × 90 mm (9 on a page)</option></select></label>
+    <label>Only from this ID (blank = the first)<input type="text" id="from" placeholder="@2027-SLV161" autocomplete="off"></label>
+    <label>Up to this ID (blank = the last)<input type="text" id="to" placeholder="@2027-SLV200" autocomplete="off"></label>
+    <label>Title on the card<input type="text" id="ev" value="Sinulog Tour of Duty 2027"></label>
+    <label>Line at the bottom (optional)<input type="text" id="ret" value="If found, please return this card to Surf Life Saving Cebu." maxlength="110"></label>
+  </div>
+  <p class="muted">"Only from" and "up to" are for later batches, for example the people cleared after the first printing. They apply to one kind of ID at a time.</p>
+  <div class="btns"><button class="main" id="go">Show the cards</button><button id="pr" disabled>Print…</button><button id="demo">Try it with made-up names</button></div>
+  <div id="msg"></div>
+  <p class="muted">In the print window choose <b>A4</b>, <b>Margins: None</b>, <b>Scale: 100</b> and tick <b>Background graphics</b>. Print one page first and scan a card with the officers' phone scanner before printing them all.</p>
+</div>
+<div id="out"></div>
+<script src="qrcode.js"></script>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/** Rows from a paste (tabs) or CSV text (commas); quoted cells may hold line breaks. */
+function parse(text) {
+  const sep = text.split('\n')[0].indexOf('\t') !== -1 ? '\t' : ',';
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; continue; }
+    if (c === '"' && cell === '') q = true;
+    else if (c === sep) { row.push(cell); cell = ''; }
+    else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+    else if (c !== '\r') cell += c;
+  }
+  row.push(cell); rows.push(row);
+  return rows.map(r => r.map(x => x.trim()));
+}
+const kindOf = (id) => /SLV\*\d+$/.test(id) ? 'spare' : /SLVD\d+$/.test(id) ? 'doc' : /SLV\d+$/.test(id) ? 'vol' : '';
+const numOf = (id) => +((id.match(/(\d+)$/) || [])[1] || 0);
+function people(text) {
+  const rows = parse(text.trim()), out = [], notes = [];
+  const h = rows.findIndex(r => r.indexOf('ID') !== -1 && r.indexOf('Type') !== -1);
+  if (h === -1) return { error: 'The header row was not found. Copy the whole IDs tab, including its first row (ID, Name, Email, Category, Type…).' };
+  const col = (n) => rows[h].indexOf(n), at = (r, n) => col(n) === -1 ? '' : r[col(n)] || '';
+  const seen = {}; let lost = 0, test = 0;
+  rows.slice(h + 1).forEach(r => {
+    const id = at(r, 'ID').toUpperCase(); if (!id) return;
+    if (/^@TEST-/.test(id)) { test++; return; }
+    const kind = kindOf(id); if (!kind) return;                        // walk-ins use Spare IDs, so they get no card
+    if (at(r, 'Card Status') === 'Lost') { lost++; return; }
+    if (seen[id]) { notes.push('Same ID twice: ' + id + ' (printed once).'); return; }
+    seen[id] = true;
+    const name = at(r, 'Name');
+    if (kind !== 'spare' && !name) notes.push('No name for ' + id + '.');
+    out.push({ id, kind, name: kind === 'spare' ? '' : name, cat: at(r, 'Category') });
+  });
+  if (lost) notes.push(lost + ' Spare ID(s) marked as lost were left out.');
+  if (test) notes.push(test + ' TEST ID(s) were left out.');
+  return { list: out, notes };
+}
+function qrSvg(id) { const q = qrcode(0, 'M'); q.addData(id); q.make(); return q.createSvgTag({ cellSize: 4, margin: 12, scalable: true }); }
+function card(p) {
+  const i = p.name.indexOf(','), fam = i === -1 ? p.name : p.name.slice(0, i), first = i === -1 ? '' : p.name.slice(i + 1).trim();
+  const cat = p.kind === 'spare' ? 'Spare ID' : p.kind === 'doc' ? 'Doctor' : p.cat || 'Volunteer';
+  const nm = p.kind === 'spare' ? '<div class="write"></div><div class="fst" style="font-size:calc(var(--u)*3.4)">Name of the holder (pencil or erasable marker)</div>'
+    : `<div class="fam">${esc(fam)}</div><div class="fst">${esc(first)}</div>`;
+  return `<div class="card ${p.kind}"><div class="top"><img src="../logo.png" alt=""><div><div class="org">Surf Life Saving Cebu</div><div class="ev">${esc($('ev').value)}</div></div></div><div class="sun"></div>
+    <div class="nm">${nm}</div><div class="qr">${qrSvg(p.id)}</div><div class="id">${esc(p.id)}</div><div class="ret">${esc($('ret').value)}</div><div class="cat">${esc(cat)}</div></div>`;
+}
+/** Long names are never cut off: the letters get smaller until the name fits. */
+function fit(box) {
+  const parts = box.querySelectorAll('.fam, .fst'); let k = 1;
+  const over = () => [...parts].reduce((n, x) => n + x.offsetHeight, 0) > box.clientHeight - parseFloat(getComputedStyle(box).paddingTop) - 1 || [...parts].some(x => x.scrollWidth > x.clientWidth + 1);
+  const base = [...parts].map(x => parseFloat(getComputedStyle(x).fontSize));
+  while (over() && k > 0.4) { k -= 0.04; parts.forEach((x, i) => { x.style.fontSize = base[i] * k + 'px'; }); }
+}
+function show(text) {
+  const r = people(text), msg = [];
+  $('out').innerHTML = ''; $('pr').disabled = true;
+  if (r.error) { $('msg').innerHTML = '<div class="warn">' + esc(r.error) + '</div>'; return; }
+  const from = $('from').value.trim().toUpperCase(), to = $('to').value.trim().toUpperCase();
+  if ((from && !kindOf(from)) || (to && !kindOf(to)) || (from && to && kindOf(from) !== kindOf(to))) { $('msg').innerHTML = '<div class="warn">Type full IDs of the same kind in "Only from" and "Up to", for example @2027-SLV161 and @2027-SLV200.</div>'; return; }
+  const only = kindOf(from || to);
+  const list = r.list.filter(p => $('k-' + p.kind).checked && (!only || (p.kind === only && (!from || numOf(p.id) >= numOf(from)) && (!to || numOf(p.id) <= numOf(to)))));
+  const order = { vol: 0, doc: 1, spare: 2 };
+  list.sort((a, b) => order[a.kind] - order[b.kind] || numOf(a.id) - numOf(b.id));
+  const size = $('size').value, per = size === 'large' ? 4 : 9, pages = [];
+  for (let i = 0; i < list.length; i += per) pages.push('<div class="page ' + size + '">' + list.slice(i, i + per).map(card).join('') + '</div>');
+  $('out').innerHTML = pages.join(''); document.querySelectorAll('.card .nm').forEach(fit);
+  const n = (k) => list.filter(p => p.kind === k).length;
+  msg.push('<div><b>' + list.length + ' card(s) on ' + pages.length + ' page(s)</b>: ' + n('vol') + ' volunteer(s), ' + n('doc') + ' doctor(s), ' + n('spare') + ' Spare ID(s).</div>');
+  if (!list.length) msg.push('<div class="warn">No cards to print. IDs appear after Tracker &gt; FINAL: Generate IDs, and Spare IDs after FINAL: Make Spare IDs.</div>');
+  r.notes.forEach(x => msg.push('<div class="warn">' + esc(x) + '</div>'));
+  $('msg').innerHTML = msg.join(''); $('pr').disabled = !list.length;
+}
+const DEMO = 'ID\tName\tEmail\tCategory\tType\n@2027-SLV001\tAbelgas, Marisol T.\t\tRegistered Nurse\tVolunteer\n@2027-SLV002\tDela Cerna-Villahermosa, Maria Concepcion Bernadette R.\t\tNursing Graduate (Unlicensed)\tVolunteer\n@2027-SLV003\tYu, Bo\t\tStudent Nurse\tVolunteer\n@2027-SLV004\tEspinosa, Rafael Jr. D.\t\tAllied Health\tVolunteer\n@2027-SLVD001\tLumapas, Teresa G.\t\tDoctor\tDoctor\n@2027-SLV*001\tSpare ID\t\t\tSpare ID\n@2027-SLV*002\tSpare ID\t\t\tSpare ID';
+$('go').onclick = () => show($('in').value);
+$('demo').onclick = () => show(DEMO);
+$('pr').onclick = () => window.print();
+$('size').onchange = () => { if ($('out').innerHTML) show($('in').value.trim() ? $('in').value : DEMO); };
+</script>
+</body>
+</html>
