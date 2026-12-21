@@ -125,6 +125,15 @@
   header img { width:36px; height:36px; border-radius:50%; background:#fff; }
   header h1 { font-size:18px; margin:0; font-weight:600; white-space:nowrap; }
   header .day { font-size:13px; opacity:.9; white-space:nowrap; }
+  /* v0.4.3: everything in the header stays on one line; the long pills shrink first */
+  header { gap:10px; min-width:0; }
+  header > * { flex-shrink:0; white-space:nowrap; }
+  header .grow { flex:1 1 0; min-width:0; }
+  header #job, header .day, header h1 { flex-shrink:1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  header #waiting { flex-shrink:0; }
+  header #job { max-width:200px; }
+  @media (max-width:1400px) { header #job { display:none; } header h1 { display:none; } }
+  #hq { width:220px !important; }
   header .grow { flex:1; }
   .pill { padding:4px 10px; border-radius:14px; font-size:12px; white-space:nowrap; }
   .pill.ok { background:#e7f6ee; color:#14532d; } .pill.off { background:#fde2e2; color:#7f1d1d; } .pill.warn { background:var(--amber); color:var(--amberText); }
@@ -162,6 +171,26 @@
   .places td { padding:5px 4px; border-bottom:1px solid var(--band); font-size:12.5px; cursor:pointer; }
   .places tr:hover td { background:var(--band); }
   .mapwrap { flex:1; position:relative; background:#e5e7eb; overflow:hidden; }
+  /* v0.4.3 */
+  body.editing .mapwrap { box-shadow: inset 0 0 0 5px #f2994a; }
+  #tip { position:fixed; z-index:60; background:#121d42; color:#fff; font-size:12.5px; padding:6px 9px; border-radius:8px; max-width:280px; pointer-events:none; line-height:1.35; }
+  #hres { position:absolute; top:100%; left:0; right:0; z-index:40; background:#fff; border:1px solid var(--line, #cbd5e1); border-radius:8px; max-height:340px; overflow:auto; box-shadow:0 8px 24px rgba(0,0,0,.18); }
+  #hres .row { padding:7px 10px; cursor:pointer; display:flex; justify-content:space-between; gap:8px; color:#111; }
+  #hres .row:hover { background:#f1f5f9; }
+  #bell-n { position:absolute; top:-6px; right:-6px; background:#dc2626; color:#fff; border-radius:10px; font-size:11px; padding:0 5px; font-weight:bold; }
+  #notepop { position:fixed; right:16px; top:64px; z-index:55; display:flex; flex-direction:column; gap:8px; max-width:360px; }
+  #notepop .np, #bellbox .nt { background:#fff; color:#111; border-left:4px solid #f59e0b; border-radius:8px; padding:9px 11px; box-shadow:0 6px 20px rgba(0,0,0,.18); font-size:13.5px; }
+  #bellbox { position:fixed; right:12px; top:56px; z-index:56; width:380px; max-height:70vh; overflow:auto; background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:10px; box-shadow:0 10px 30px rgba(0,0,0,.25); }
+  #bellbox .nt { margin-bottom:8px; } #bellbox .nt.read { opacity:.55; border-left-color:#94a3b8; }
+  #bellbox .nt small { color:#64748b; display:block; margin-top:2px; }
+  .nt .btns, .np .btns { margin-top:6px; }
+  #daycheck { position:absolute; left:12px; bottom:12px; z-index:5; background:#fff; border-radius:10px; padding:10px 12px; box-shadow:0 6px 20px rgba(0,0,0,.18); font-size:13px; max-width:300px; }
+  #daycheck li { margin:3px 0; } #daycheck li.done { color:#64748b; text-decoration:line-through; }
+  .dotmenu { position:fixed; z-index:58; background:#fff; border:1px solid #cbd5e1; border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.2); display:flex; flex-direction:column; }
+  .dotmenu button { border:0; border-radius:0; text-align:left; padding:8px 14px; background:#fff; }
+  .dotmenu button:hover { background:#f1f5f9; }
+  .warnrow td { color:#b91c1c; font-weight:bold; }
+  [draggable=true] { cursor:grab; }
   #map { position:absolute; inset:0; cursor:grab; touch-action:none; }
   #map.drag { cursor:grabbing; }
   #map svg { width:100%; height:100%; display:block; }
@@ -330,11 +359,16 @@
   <h1 id="title">SLSCI Sinulog ToD</h1>
   <span class="day" id="day"></span>
   <span class="grow"></span>
+  <div class="tvhide" style="position:relative"><input id="hq" placeholder="Find a volunteer: name, ID or mobile" autocomplete="off" style="width:260px;margin:0">
+    <div id="hres" class="hidden"></div></div>
+  <span class="pill tvhide" id="spare-left" style="cursor:pointer" data-tip="Spare ID cards still in hand for walk-ins. Click to hand one out."></span>
   <span class="pill" id="net"></span>
   <span class="pill warn hidden tvhide" id="waiting" style="cursor:pointer" title="Click to send everything waiting now"></span>
   <span class="pill dim tvhide" id="job"></span>
   <button class="tvhide" id="btn-tv">Open TV view</button>
   <button class="tvhide" id="btn-edit" title="Place and move pins on the map">Edit Mode</button>
+  <button class="tvhide" id="btn-bell" data-tip="Notifications" aria-label="Notifications" style="position:relative">🔔<span id="bell-n" class="hidden"></span></button>
+  <button class="tvhide" id="btn-help" data-tip="Help for this screen" aria-label="Help">?</button>
   <button class="tvhide" id="btn-menu">Menu</button>
   <span class="tvonly pill dim" id="tv-clock"></span>
   <div class="float hidden tvonly" id="tvbar"></div>
@@ -378,14 +412,15 @@
 
   <div class="mapwrap">
     <div id="map"></div>
+    <div id="daycheck" class="hidden tvhide"></div>
     <button id="recenter" class="hidden">Recenter</button>
-    <div class="float zoom"><button id="z-in" aria-label="Zoom in">+</button><button id="z-out" aria-label="Zoom out">−</button><button id="z-lbl" title="Show or hide all labels" aria-label="Labels">Aa</button><button id="z-leg" title="Show or hide the legend" aria-label="Legend">≡</button><button id="z-mk" title="Show or hide the markups (drawings)" aria-label="Markups">✎</button><button id="z-all" title="Hide everything (legend, labels, markups, pins box). Press again to bring back what was showing." aria-label="Hide everything">⊘</button></div>
+    <div class="float zoom"><button id="z-in" aria-label="Zoom in">+</button><button id="z-out" aria-label="Zoom out">−</button><button id="z-lbl" data-tip="Labels: show or hide every place's name tag" aria-label="Labels">Aa</button><button id="z-leg" data-tip="Legend: show or hide the colour key" aria-label="Legend">≡</button><button id="z-mk" data-tip="Markups: show or hide the drawings on the map" aria-label="Markups">✎</button><button id="z-all" data-tip="Hide everything: legend, labels, markups and the pins box. Press again to bring back what was showing." aria-label="Hide everything">⊘</button></div>
     <div class="float hidden" id="nopins"></div>
     <div class="float legend" title="Click an item to highlight those pins">
       <span data-lg="Active"><i class="dot" style="background:var(--active)"></i>Active</span><span data-lg="Occupied"><i class="dot" style="background:var(--occupied)"></i>Occupied</span>
       <span data-lg="Inactive"><i class="dot" style="background:var(--inactive)"></i>Inactive</span><span data-lg="Position"><i class="dot" style="background:var(--position)"></i>Position</span>
       <span data-lg="Base"><i class="dot" style="background:var(--base)"></i>Base</span><span data-lg="doctor"><i class="dot" style="background:var(--doctor)"></i>Doctor there</span>
-      <span data-lg="empty">Dashed = no one yet</span><span data-lg="level">▲ on top · ▼ under or inside</span>
+      <span data-lg="empty" data-tip="A dashed ring means the place is Active but nobody is there yet">Dashed = no one yet</span><span data-lg="level" data-tip="▲ the place is on top of something (e.g. a roof); ▼ it is under or inside something">▲ on top · ▼ under or inside</span>
     </div>
     <div class="float layoutbox" id="layoutbox"></div>
     <div id="cards"></div>
@@ -430,7 +465,7 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '0.4.2';
+const APP_VERSION = '0.4.3';
 const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);
 const TV = /[?&]tv\b/.test(location.search);
 const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
@@ -801,7 +836,7 @@ function drawPins() {
   drawMarkups();
   const lay = edit ? { name: 'Edit Mode', pins: edit.pins } : currentLayout();
   const pl = places();
-  const s = Math.max(vb.w / core.w, 0.25) * 0.7;     // pins keep their size on screen as you zoom (v0.3.1: 30% smaller)
+  const s = Math.max(vb.w / core.w, 0.25) * 0.8;     // pins keep their size on screen as you zoom (v0.4.3: about 15% bigger than v0.3.1)
   const r = 13 * s;
   const items = [];
   ((lay && lay.pins) || []).forEach(pin => {
@@ -815,11 +850,37 @@ function drawPins() {
     const hit = !!legendFocus && legendHit(legendFocus, p, status, empty, doc, pin);
     items.push({ pin, p, status, b, here, empty, doc, hit });
   });
-  items.sort((a, c) => (a.hit ? 1 : 0) - (c.hit ? 1 : 0));   // highlighted pins come to the top
-  items.forEach(({ pin, p, status, b, here, empty, doc, hit }) => {
-    const x = +pin.x, y = +pin.y;
+  // v0.4.3: the open place and the highlighted pins come to the top; pins that overlap at this zoom are spread apart
+  // on screen (a thin line runs back to the real spot). Saved positions never change; Edit Mode shows real spots.
+  const front = (it) => (it.hit ? 1 : 0) + (cards.some(c => c.code === it.p.code) ? 2 : 0);
+  items.sort((a, c) => front(a) - front(c));
+  items.forEach(it => { it.dx = +it.pin.x; it.dy = +it.pin.y; });
+  if (!edit) {
+    const minD = r * 2.25;
+    for (let pass = 0; pass < 12; pass++) {
+      let moved = false;
+      for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+        const a = items[i], c = items[j];
+        let ddx = c.dx - a.dx, ddy = c.dy - a.dy, d = Math.hypot(ddx, ddy);
+        if (d >= minD) continue;
+        if (d < 0.01) { ddx = 1; ddy = 0; d = 1; }
+        const push = (minD - d) / 2 + 0.01;
+        a.dx -= ddx / d * push; a.dy -= ddy / d * push; c.dx += ddx / d * push; c.dy += ddy / d * push;
+        moved = true;
+      }
+      if (!moved) break;
+    }
+  }
+  items.forEach(({ pin, p, status, b, here, empty, doc, hit, dx, dy }) => {
+    const x = dx, y = dy;
+    if (Math.hypot(x - +pin.x, y - +pin.y) > r * 0.3) {
+      el('line', { x1: +pin.x, y1: +pin.y, x2: x, y2: y, stroke: '#334155', 'stroke-width': 1.2 * s, 'pointer-events': 'none' }, pinLayer);
+      el('circle', { cx: +pin.x, cy: +pin.y, r: 2.2 * s, fill: '#334155', 'pointer-events': 'none' }, pinLayer);
+    }
     const count = here.filter(q => passes(q.id)).length;
     const g = el('g', { 'data-code': p.code, style: 'cursor:pointer' }, pinLayer);
+    g.addEventListener('mouseenter', () => { if (!edit) pinLayer.appendChild(g); });
+    if (!TV && !edit) g.dataset.tip = pinTip(p.code);   // v0.4.3: the pin under the mouse comes to the front
     if (legendFocus && !hit) g.setAttribute('opacity', '0.3');
     const isBase = p.type === 'Base';
     const R = isBase ? r * 1.35 : r;
@@ -1033,8 +1094,11 @@ function renderCard(code, box) {
   const order = { 'Team Leader': 0, 'Assistant Team Leader': 1, Member: 2, Support: 3 };
   const here = live().filter(q => isBase ? q.state === BASE_STATE : q.state === 'Deployed' && q.place === code)
     .sort((x, y) => ((order[x.role] == null ? 2 : order[x.role]) - (order[y.role] == null ? 2 : order[y.role])) || (person(x.id).name || '').localeCompare(person(y.id).name || ''));
-  const lines = here.map(q => `<tr><td>${esc(isBase ? 'At Base' : q.role || 'Member')}</td><td><a href="#" data-id="${esc(q.id)}">${esc(person(q.id).name || q.name)}</a>${isDoctor(person(q.id)) ? ' <span class="tag doc">Doctor</span>' : ''}${q.pending ? '<span class="pend">waiting</span>' : ''}</td></tr>`);
-  if (!isBase && st !== 'Occupied' && (p.roles || []).indexOf('Team Leader') !== -1 && !here.some(q => q.role === 'Team Leader')) lines.unshift('<tr><td>Team Leader</td><td>—</td></tr>');
+  const lines = here.map(q => `<tr><td>${esc(isBase ? 'At Base' : q.role || 'Member')}</td><td><a href="#" data-id="${esc(q.id)}" draggable="true">${esc(person(q.id).name || q.name)}</a>${isDoctor(person(q.id)) ? ' <span class="tag doc">Doctor</span>' : ''}${q.pending ? '<span class="pend">waiting</span>' : ''}${isBase ? '' : ` <button class="dots" data-dots="${esc(q.id)}" data-tip="Move, change role or time out" style="padding:0 7px">⋯</button>`}</td></tr>`);
+  // v0.4.3: a missing leader shows in red once people are there (decided by Fritz 16 Dec)
+  if (!isBase && st !== 'Occupied') ['Assistant Team Leader', 'Team Leader'].forEach(r => {
+    if ((p.roles || []).indexOf(r) !== -1 && !here.some(q => q.role === r)) lines.unshift(here.length ? `<tr class="warnrow"><td>${r}</td><td>No ${r} yet: use Edit roles</td></tr>` : `<tr><td>${r}</td><td>—</td></tr>`);
+  });
   const pills = [`<span class="status s-${esc(st)}">${esc(st)}</span>`];
   if (!isBase) pills.push(`<span class="pill" style="background:var(--band)">${here.length}${p.max ? ' of ' + p.max + ' max' : ''}${p.min ? ' · min ' + p.min : ''}</span>`);
   // v0.4.1: chairs and beds in use, with − and + (capacity is set in Edit Mode > Places…)
@@ -1068,9 +1132,9 @@ function renderCard(code, box) {
     ${cbRow}
     ${isBase ? '' : `<div class="btns" style="margin:0 0 8px">${sb('Active', 'Active')}${p.type === 'Station' ? sb('Occupied', 'Occupied…') : ''}${sb('Inactive', 'Inactive')}<button data-act="cb">Chairs and beds…</button></div>`}
     <table class="lineup">${lines.join('') || '<tr><td colspan="2" class="muted">Nobody here.</td></tr>'}</table>
-    ${isBase ? '' : `<div class="btns">${st !== 'Inactive' ? '<button class="dark" data-act="dep">Deploy here…</button>' : ''}${here.length ? '<button data-act="mv">Move all…</button><button data-act="cball">Call back all</button>' : ''}</div>`}
+    ${isBase ? '' : `<div class="btns">${st !== 'Inactive' ? '<button class="dark" data-act="dep">Deploy here…</button>' : ''}${here.length ? (st !== 'Occupied' ? '<button data-act="roles">Edit roles</button>' : '') + '<button data-act="mv">Move all…</button><button data-act="cball">Return all to Base</button>' : ''}</div>`}
     ${isBase ? '' : `${teamHtml}<div class="btns"><button data-act="team">+ New Standby Team</button></div>`}
-    <div class="btns"><button data-act="lbl">${labelShown(code) ? 'Hide its label on the map' : 'Show its label on the map'}</button></div>`;
+    <div class="btns"><button data-act="lbl">${labelShown(code) ? "Hide this place's name tag" : "Show this place's name tag"}</button></div>`;
   const act = (k) => box.querySelector('[data-act="' + k + '"]');
   act('x').onclick = () => closeCard(code);
   if (act('closeall')) act('closeall').onclick = closeAllCards;
@@ -1082,7 +1146,10 @@ function renderCard(code, box) {
   if (act('cb')) act('cb').onclick = () => chairsBeds(code);
   if (act('dep')) act('dep').onclick = () => deployHere(code);
   if (act('mv')) act('mv').onclick = () => moveAll(code);
-  if (act('cball')) act('cball').onclick = () => { ask('Call back all?', 'Call back all ' + here.length + ' at ' + p.name + ' to Base?', 'Call back all', () => queueOp('callBackAll', { code }, 'Call back all from ' + p.name)); };
+  if (act('cball')) act('cball').onclick = () => { ask('Return all to Base?', 'Send all ' + here.length + ' at ' + p.name + ' back to Base?', 'Return all to Base', () => queueOp('callBackAll', { code }, 'Return all from ' + p.name + ' to Base')); };
+  if (act('roles')) act('roles').onclick = () => editRoles(code);
+  box.querySelectorAll('[data-dots]').forEach(x => x.onclick = (e) => { e.stopPropagation(); dotMenu(x, x.dataset.dots, code); });
+  box.querySelectorAll('[data-st]').forEach(x => x.dataset.tip = STATUS_TIP[x.dataset.st] || '');
   if (act('team')) act('team').onclick = () => queueOp('createTeam', { for: code, id: newTeamId(code) }, 'New Standby Team for ' + p.name);
   box.querySelectorAll('[data-add]').forEach(x => x.onclick = () => addToTeam(x.dataset.add));
   box.querySelectorAll('[data-tr]').forEach(x => x.onchange = () => setTeamRole(x.dataset.tr, x.dataset.who, x.value));
@@ -1871,7 +1938,12 @@ async function doSave(named, btn, onlyNamed) {
     lockUi(false, btn); closeSheet(); render();
     toast(onlyNamed ? 'Layout "' + named + '" saved.' : "Today's pins saved and locked" + (named ? ', and kept as "' + named + '"' : '') + '.');
     // v0.4.1: a saved layout only shows on the live map once it is used today, so offer it
-    if (onlyNamed) ask('Use "' + named + '" today too?', 'The live map shows today\'s pins. Put the ' + pins.length + ' pins and ' + markups.length +
+    const curL = currentLayout();
+    if (onlyNamed && !(curL && curL.today)) {   // v0.4.3: today had no saved pins, so these become today's too (no question)
+      try { await call('saveLayout', { layout: day, mapVersion: MAP_VERSION, pins, markups });
+        data.layouts[day] = { mapVersion: MAP_VERSION, pins: pins.map(p => Object.assign({}, p)), markups: cloneMk(markups) };
+        store.set('data', data); broadcast(); render(); toast('Saved "' + named + '" and used it for today.'); } catch (e) { toast((e.message || 'Could not save') + '. Try Save and lock again.'); }
+    } else if (onlyNamed) ask('Use "' + named + '" today too?', 'The live map shows today\'s pins. Put the ' + pins.length + ' pins and ' + markups.length +
       ' markups of "' + named + '" on today\'s map now? Today\'s pins are replaced and saved.', 'Use it today', async () => {
       if (!online()) { toast('Needs internet.'); return; }
       try {
@@ -1947,9 +2019,11 @@ const online = () => navigator.onLine && tokenOk();
 const mkOp = (action, d, label) => ({ opId: 'OP-' + dev.code + '-' + uid(), action, data: d, label, at: new Date().toISOString() });
 /** v0.4.2: an action shows at once and waits on this laptop; everything waiting is sent together (about once a minute). */
 function queueOp(action, d, label) {
-  queue.ops.push(mkOp(action, d, label));
+  const op = mkOp(action, d, label);
+  queue.ops.push(op);
   saveQueue(); closeSheet(); render();
-  toast(label + (navigator.onLine ? '' : ' (no internet: sent when online)'));
+  if (UNDOABLE.indexOf(action) !== -1) offerUndo(op);
+  else toast(label + (navigator.onLine ? '' : ' (no internet: saved on this laptop, sent when online)'));
 }
 /** The same without closing the open pop-up (adding people one by one). */
 function pushOp(action, d, label) { queue.ops.push(mkOp(action, d, label)); saveQueue(); render(); }
@@ -2142,6 +2216,8 @@ function renderSpareCount() {
 function sparePicker() {
   const { all, free } = spareState();
   if (!free.length) { toast(all.length ? 'All Spare IDs are in use. Walk-ins need a Spare ID: time one out first, or raise Settings > Usable Spare IDs.' : 'No Spare IDs made yet.'); return; }
+  // v0.4.3 (decided by Fritz 16 Dec): cards are handed out in order, lowest free number first
+  if (free.length) { linkFlow(free[0]); return; }
   openSheet(`<h2>Use a Spare ID</h2><p class="muted">Pick the number on the card you are handing over. ${free.length} free of ${all.length}.</p>
     <div class="pick">${free.map(c => { const h = holderOf(c); return `<div class="row" style="cursor:pointer" data-id="${esc(c)}"><span class="nm"><b>${esc(c)}</b></span><small>${h ? 'last with ' + esc(person(h).name) : 'not used yet'}</small></div>`; }).join('')}</div>
     <div class="actions"><button id="sp-x">Cancel</button></div>`);
@@ -2151,6 +2227,9 @@ function sparePicker() {
 function needSpare(holder) {
   const { all, free } = spareState();
   if (!free.length) { toast('Walk-ins need a Spare ID, and none is free' + (all.length ? '.' : ' (none made yet).')); return; }
+  // v0.4.3: the lowest free card number is handed out
+  ask('Hand over Spare ID ' + free[0] + '?', person(holder).name + ' is a walk-in, so they are timed in with a Spare ID card. Give them card ' + free[0] + ' (the lowest free number; ' + free.length + ' left).', 'Give ' + free[0], () => makeLink(free[0], holder));
+  return;
   openSheet(`<h2>${esc(person(holder).name)} needs a Spare ID</h2><p class="muted">Walk-ins are timed in with a Spare ID card. Pick the card you are handing over. ${free.length} free.</p>
     <div class="pick">${free.map(c => `<div class="row" style="cursor:pointer" data-id="${esc(c)}"><span class="nm"><b>${esc(c)}</b></span></div>`).join('')}</div>
     <div class="actions"><button id="ns-x">Cancel</button></div>`);
@@ -2158,23 +2237,25 @@ function needSpare(holder) {
   $('sheet').querySelectorAll('[data-id]').forEach(r => r.onclick = () => { closeSheet(); makeLink(r.dataset.id, holder); });
 }
 function linkFlow(card) {
-  openSheet(`<h2>Who is using Spare ID ${esc(card)}?</h2>
+  openSheet(`<h2>Hand over Spare ID ${esc(card)}</h2><p class="muted">This is the lowest free card number (${spareState().free.length} left). Who is using it?</p>
     <div class="actions" style="justify-content:flex-start"><button class="dark" id="lk-vol">Volunteer</button><button class="dark" id="lk-doc">Doctor</button><button id="lk-x">Cancel</button></div>`);
   $('lk-vol').onclick = () => pickPerson(card, false);
   $('lk-doc').onclick = () => pickPerson(card, true);
   $('lk-x').onclick = closeSheet;
 }
 function pickPerson(card, doctors) {
+  let tab = 'walk';
   openSheet(`<h2>${doctors ? 'Doctor' : 'Volunteer'} for ${esc(card)}</h2>
+    <div class="btns" style="margin:0 0 6px"><button class="on" data-tab="walk">Walk-ins</button><button data-tab="reg">Forgot their ID (registered)</button></div>
     <input id="pk-q" placeholder="Search name, ID or mobile" autocomplete="off"><div class="pick" id="pk-list"></div>
     <div class="actions"><button class="amber" id="pk-new">+ New walk-in ${doctors ? 'doctor' : 'volunteer'}</button><button id="pk-x">Cancel</button></div>`);
   const draw = () => {
     const q = $('pk-q').value.trim().toLowerCase();
-    const list = Object.values(byId).filter(p => !isSpareId(p.id) && (doctors ? isDoctor(p) : !isDoctor(p)))
+    const list = Object.values(byId).filter(p => !isSpareId(p.id) && (doctors ? isDoctor(p) : !isDoctor(p)) && (tab === 'walk' ? isWalkin(p) : !isWalkin(p)))
       .filter(p => !q || (p.name + ' ' + p.id + ' ' + (p.mobile || '')).toLowerCase().includes(q))
       .sort((a, b) => a.name.localeCompare(b.name)).slice(0, 60);
     $('pk-list').innerHTML = list.map(p => `<div class="row" style="cursor:pointer" data-id="${esc(p.id)}"><span class="nm">${esc(p.name)}</span><small>${esc(p.id)}${isWalkin(p) ? ' · Walk-in' : ''}</small></div>`).join('')
-      || '<div class="muted" style="padding:8px">No match. Use "New walk-in" below.</div>';
+      || '<div class="muted" style="padding:8px">' + (tab === 'walk' ? 'No walk-in found. Someone new? Use "+ New walk-in" below.' : 'No registered volunteer found. Check the spelling, or try their mobile number.') + '</div>';
     $('pk-list').querySelectorAll('[data-id]').forEach(r => r.onclick = () => chosen(r.dataset.id));
   };
   const chosen = (id) => {
@@ -2182,6 +2263,7 @@ function pickPerson(card, doctors) {
     const go = () => { closeSheet(); makeLink(card, id); };
     if (isWalkin(p) && String((p.walkin || {})['Consent Year'] || '') !== dutyYear()) consentAgain(p, go); else go();
   };
+  $('sheet').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; $('sheet').querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === b)); draw(); });
   $('pk-q').oninput = draw; draw(); $('pk-q').focus();
   $('pk-new').onclick = () => walkinForm(doctors, (id) => { closeSheet(); makeLink(card, id); });
   $('pk-x').onclick = closeSheet;
@@ -2342,6 +2424,12 @@ function deployCheck(ids, roles, to) {
       if (t) return { error: r + ' is already ' + person(t.id).name + '.' };
     }
     placed.push({ id: ids[i], role: r });
+  }
+  // v0.4.3 (bug found by Fritz 16 Dec): the first team at an empty station needs its leaders
+  if (st !== 'Occupied' && !already.length) {
+    ['Team Leader', 'Assistant Team Leader'].forEach(r => {
+      if ((pl.roles || []).indexOf(r) !== -1 && !placed.some(x => x.role === r)) problems.push('No ' + r + ' in this team: set one with the role list');
+    });
   }
   return { problems, roles };
 }
@@ -2559,6 +2647,7 @@ async function sendWaiting() {
   const done = [], refused = [];
   while (queue.ops.length) {
     const chunk = queue.ops.slice(0, 40);
+    chunk.forEach(o => { opsInFlight[o.opId] = true; });
     const res = await call('batch', { ops: chunk.map(o => ({ opId: o.opId, action: o.action, data: o.data, at: o.at })) }, 120000);
     if (res && res.now) freshNow = res.now;
     const byOp = {}; ((res && res.results) || []).forEach(r => { byOp[r.opId] = r; });
@@ -2598,25 +2687,25 @@ function renderHeader() {
   $('net').textContent = (!navigator.onLine ? 'Offline' : refreshing ? 'Updating…' : 'Online') + (data && data.fetchedAt ? ' · updated ' + hhmm(data.fetchedAt) : '');
   const n = pendingCount();
   const left = Math.max(0, Math.ceil((lastSend + BATCH_MS - Date.now()) / 1000));
-  $('waiting').innerHTML = esc(n + ' waiting · sends ' + (navigator.onLine ? (left ? 'in ' + left + ' s' : 'now') : 'when online')) + ' · <u>Send now</u>';
+  $('waiting').innerHTML = esc(n + (n === 1 ? ' change' : ' changes') + ' not saved to the tracker yet' + (navigator.onLine ? (left ? ' (saves in ' + left + ' s)' : '') : ' (no internet: saves when online)')) + ' · <u>Save now</u>';
   $('waiting').classList.toggle('hidden', !n);
   $('job').textContent = data && data.lastJob ? 'Background job ' + hhmm(data.lastJob) : 'Background job: no run yet';
   $('tv-clock').textContent = hhmm(Date.now());
   const b = [];
   if (TEST) b.push('<div class="test">TEST COPY: this dashboard talks to the test tracker only.</div>');
-  if (updateWorker && !TV) b.push('<div>A new version of the dashboard is ready.<button id="bn-upd">Update now</button></div>');
+  if (updateWorker && !TV) note('update-' + APP_VERSION, 'A new version of the dashboard is ready. Press Update now (takes a few seconds).', 'update');
   if (data && !isToday()) b.push('<div>This is the copy from ' + esc(data.date) + '. Connect to the internet to load today.</div>');
   else if (data && data.fetchedAt && Date.now() - data.fetchedAt > STALE_MS) b.push('<div>Last updated ' + ago(data.fetchedAt) + '. ' + (navigator.onLine ? 'Trying again…' : 'No internet: showing the last copy.') + '</div>');
   if (!TV && data && isToday() && (data.dutyDays || []).some(d => d.ymd === data.date)) {
     const pl = places();
     const any = Object.keys(pl).some(k => pl[k].active && pl[k].type !== 'Base' && statusOf(k) !== 'Inactive');
-    if (!any && anyPins()) b.push('<div>All places are Inactive today. Set each place on its card, or copy yesterday\'s.<button id="bn-same">Same as yesterday</button></div>');
-    else if (!any) b.push('<div>No pins on the map yet, so no place can be set Active.<button id="bn-edit">Open Edit Mode</button></div>');
-    const cur = currentLayout();
-    if (cur && !cur.today && !edit) b.push('<div>The map shows the pins from ' + esc(cur.day) + '. Check them in Edit Mode, then Save and lock today\'s.<button id="bn-edit2">Open Edit Mode</button></div>');
+    // v0.4.3: these are notifications now (pop up once, then wait in the bell), not banners
+    if (!any && anyPins()) note('inactive-' + data.date, "All places are Inactive today. Set each place on its card (Active, Occupied or Inactive), or copy yesterday's statuses.", 'same');
+    else if (!any) note('nopins-' + data.date, 'No pins on the map yet, so no place can be set Active. Place the pins in Edit Mode.', 'edit');
+    carryPins();
   }
   if (!TV && edit && edit.dirty) b.push('<div>Pin changes not saved yet (kept on this laptop). Save and lock needs internet.</div>');
-  if (!TV && problems.length) b.push('<div>' + problems.length + ' problem(s) from saved actions.<button id="bn-pb">Show</button></div>');
+  if (!TV && problems.length) note('problems-' + problems.length, problems.length + ' saved action(s) were refused by the tracker. Open them to see why and what to do.', 'problems');
   if (lastError && !TV) b.push('<div>' + esc(lastError) + (lastError.indexOf('Sign in') !== -1 ? '<button id="bn-si">Sign in</button>' : '') + '</div>');
   $('banners').innerHTML = b.join('');
   document.documentElement.style.setProperty('--bh', $('banners').offsetHeight + 'px');
@@ -2629,11 +2718,247 @@ function renderHeader() {
   if ($('bn-edit2')) $('bn-edit2').onclick = enterEdit;
   $('m-about').textContent = 'Dashboard v' + APP_VERSION + ' · ' + devName() + (auth && auth.email ? ' · ' + auth.email : '') + (data && data.version ? ' · tracker v' + data.version : '');
 }
+// ======================= v0.4.3 (Step 3b round 3, decided by Fritz 16 Dec 2026) =======================
+// Rule from now on: everything must be clear enough to use without extra explanation.
+const STATUS_TIP = {
+  Active: 'Active: our team runs this place today.',
+  Occupied: 'Occupied: another group runs it; our volunteers go there as Support only.',
+  Inactive: 'Inactive: not used today. Nobody can be deployed here.'
+};
+
+// ---- Hover tips, shown after a short pause so they don't pop up whenever the mouse passes
+let tipTimer = null, tipEl = null;
+document.addEventListener('mouseover', (e) => {
+  const t = e.target.closest ? e.target.closest('[data-tip]') : null;
+  clearTimeout(tipTimer);
+  if (tipEl) tipEl.remove(), tipEl = null;
+  if (!t || !t.dataset.tip || TV) return;
+  tipTimer = setTimeout(() => {
+    tipEl = document.createElement('div'); tipEl.id = 'tip'; tipEl.textContent = t.dataset.tip; document.body.appendChild(tipEl);
+    const r = t.getBoundingClientRect();
+    tipEl.style.left = Math.min(window.innerWidth - tipEl.offsetWidth - 8, Math.max(8, r.left)) + 'px';
+    tipEl.style.top = (r.bottom + 6 + tipEl.offsetHeight > window.innerHeight ? r.top - tipEl.offsetHeight - 6 : r.bottom + 6) + 'px';
+  }, 700);
+});
+document.addEventListener('mousedown', () => { clearTimeout(tipTimer); if (tipEl) tipEl.remove(), tipEl = null; });
+/** Pin marks: what each mark on a pin means (hover a pin for a moment). */
+function pinTip(code) {
+  const p = places()[code]; if (!p) return '';
+  const st = statusOf(code), lay = currentLayout(), pin = lay && lay.pins.find(x => String(x.code).toUpperCase() === code);
+  const out = [p.name + ' · ' + st + '.'];
+  if (p.type !== 'Base' && st !== 'Inactive') out.push('Number in the white circle: people there now.');
+  if (pin && pin.level === 'Upper') out.push('▲ on top of something.');
+  if (pin && pin.level === 'Under') out.push('▼ under or inside something.');
+  if (st === 'Active' && p.type !== 'Base' && !(boardOf(code) || {}).deployed) out.push('Dashed ring: nobody there yet.');
+  const b = boardOf(code); if (b && b.alerts && b.alerts.length) out.push('Orange dot: ' + b.alerts.join('; ') + '.');
+  return out.join(' ');
+}
+
+// ---- Edit roles of the people at a place (same dropdowns as Standby Teams; picking a taken role swaps the two)
+function editRoles(code) {
+  const p = places()[code];
+  const here = live().filter(q => q.state === 'Deployed' && q.place === code);
+  const opts = (p.roles || []).filter(r => r === 'Team Leader' || r === 'Assistant Team Leader').concat(['Member']);
+  const cur = {}; here.forEach(q => cur[q.id] = opts.indexOf(q.role) !== -1 ? q.role : 'Member');
+  const draw = () => {
+    $('er-list').innerHTML = here.map(q => `<tr><td><select data-who="${esc(q.id)}" style="width:auto">${opts.map(r => `<option${cur[q.id] === r ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select></td><td>${esc(person(q.id).name)}</td></tr>`).join('');
+    $('er-list').querySelectorAll('select').forEach(sel => sel.onchange = () => {
+      const who = sel.dataset.who, r = sel.value, old = cur[who];
+      if (r !== 'Member') Object.keys(cur).forEach(k => { if (k !== who && cur[k] === r) cur[k] = old; });   // swap
+      cur[who] = r; draw();
+    });
+  };
+  openSheet(`<h2>Edit roles · ${esc(p.name)}</h2><p class="muted">Pick a role for each person. Giving someone a role another person has swaps the two.</p>
+    <table class="lineup" id="er-list"></table><div class="actions"><button class="dark" id="er-ok">Save roles</button><button id="er-x">Cancel</button></div>`);
+  draw();
+  $('er-x').onclick = closeSheet;
+  $('er-ok').onclick = () => {
+    const changed = here.filter(q => (opts.indexOf(q.role) !== -1 ? q.role : 'Member') !== cur[q.id]);
+    if (!changed.length) { closeSheet(); return; }
+    const ids = here.map(q => q.id), roles = ids.map(id => cur[id]);
+    const need = Math.max(p.min || 0, 2);
+    queueOp('deploy', { ids, roles, to: code, kind: 'Role change', anyway: ids.length < need }, 'Roles changed at ' + p.name);
+  };
+}
+/** The ⋯ menu beside a name on a place card. */
+function dotMenu(btn, id, code) {
+  document.querySelectorAll('.dotmenu').forEach(m => m.remove());
+  const m = document.createElement('div'); m.className = 'dotmenu';
+  const items = [['Move…', () => sendPerson(id)], ['Change role…', () => editRoles(code)], ['Return to Base', () => queueOp('callBack', { id }, 'Return ' + person(id).name + ' to Base')], ['Time out…', () => decide(id, id, '')]];
+  items.forEach(([l, f]) => { const b = document.createElement('button'); b.textContent = l; b.onclick = () => { m.remove(); f(); }; m.appendChild(b); });
+  document.body.appendChild(m);
+  const r = btn.getBoundingClientRect(); m.style.left = Math.min(window.innerWidth - 180, r.left) + 'px'; m.style.top = (r.bottom + 4) + 'px';
+  setTimeout(() => document.addEventListener('click', () => m.remove(), { once: true }), 0);
+}
+
+// ---- Find a volunteer from the header
+function renderFind() {
+  const q = $('hq').value.trim().toLowerCase();
+  if (q.length < 2) { $('hres').classList.add('hidden'); return; }
+  const list = searchPeople(q).slice(0, 25);
+  $('hres').innerHTML = list.map(p => `<div class="row" data-id="${esc(p.id)}" draggable="true"><span>${esc(p.name)}</span><small class="muted">${esc(p.id)}</small></div>`).join('')
+    || '<div class="muted" style="padding:8px">No match. Check the spelling, or try the ID or mobile number.</div>';
+  $('hres').classList.remove('hidden');
+  $('hres').querySelectorAll('[data-id]').forEach(r => r.onclick = () => { $('hres').classList.add('hidden'); $('hq').value = ''; personCard(r.dataset.id); });
+}
+if (!TV) {
+  $('hq').oninput = renderFind;
+  $('hq').onkeydown = (e) => { if (e.key === 'Escape') { $('hq').value = ''; renderFind(); } if (e.key === 'Enter') { const f = $('hres').querySelector('[data-id]'); if (f) f.click(); } };
+  document.addEventListener('click', (e) => { if (!e.target.closest || !e.target.closest('#hres, #hq')) $('hres').classList.add('hidden'); });
+  document.addEventListener('keydown', (e) => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('hq').focus(); } });
+}
+
+// ---- Drag a name onto a pin to deploy them there
+document.addEventListener('dragstart', (e) => {
+  const r = e.target.closest ? e.target.closest('[data-id][draggable]') : null;
+  if (r) { e.dataTransfer.setData('text/plain', r.dataset.id); e.dataTransfer.effectAllowed = 'move'; }
+});
+function setupDrop() {
+  const m = $('map');
+  m.addEventListener('dragover', (e) => { if (!edit) e.preventDefault(); });
+  m.addEventListener('drop', (e) => {
+    e.preventDefault(); if (edit || TV) return;
+    const id = e.dataTransfer.getData('text/plain'), hit = document.elementFromPoint(e.clientX, e.clientY);
+    const g = hit && hit.closest ? hit.closest('[data-code]') : null;
+    if (!id || !g) { toast('Drop the name on a pin to deploy them there.'); return; }
+    const code = g.dataset.code, p = places()[code], q = live().find(x => x.id === id);
+    if (!q) { toast(person(id).name + ' is not timed in yet. Time them in first (open their card).'); return; }
+    if (p.type === 'Base') { queueOp('callBack', { id }, 'Return ' + person(id).name + ' to Base'); return; }
+    tryDeploy([id], ['Member'], code, person(id).name + (q.state === 'Deployed' ? ' moved to ' : ' deployed to ') + p.name);
+  });
+}
+
+// ---- Undo for 10 seconds after a deploy or move (only while it is still waiting on this laptop)
+let opsInFlight = {};
+const UNDOABLE = ['deploy', 'callBack', 'callBackAll', 'moveAll', 'swap', 'standby'];
+function offerUndo(op) {
+  if (UNDOABLE.indexOf(op.action) === -1) return;
+  let u = $('undo');
+  if (!u) { u = document.createElement('div'); u.id = 'undo'; u.style.cssText = 'position:fixed;left:50%;bottom:70px;transform:translateX(-50%);background:#121d42;color:#fff;padding:8px 10px 8px 14px;border-radius:10px;z-index:31;font-size:14px;display:flex;gap:10px;align-items:center'; document.body.appendChild(u); }
+  u.innerHTML = esc(op.label) + ' <button id="undo-b" style="background:#fdc82e;border:0;font-weight:bold">Undo</button>';
+  u.style.display = 'flex';
+  clearTimeout(offerUndo.t); offerUndo.t = setTimeout(() => u.style.display = 'none', 10000);
+  $('undo-b').onclick = () => {
+    u.style.display = 'none';
+    const i = queue.ops.indexOf(op);
+    if (i === -1 || opsInFlight[op.opId]) { toast('Already sent to the tracker. To undo it, move the people back.'); return; }
+    queue.ops.splice(i, 1); saveQueue(); render(); toast('Undone: ' + op.label);
+  };
+}
+
+// ---- Notifications: pop up once, then wait in the bell until acknowledged (like Facebook). History is kept.
+let notes = store.get('notes', { day: '', items: [] });
+let noteHist = store.get('noteHist', []);
+function noteDay() { return (data && data.date) || ymd(Date.now()); }
+function note(key, text, action) {
+  if (TV) return;
+  if (notes.day !== noteDay()) notes = { day: noteDay(), items: [] };
+  const had = notes.items.find(n => n.key === key);
+  if (had) { had.text = text; had.action = action || null; store.set('notes', notes); return; }
+  const n = { key, text, action: action || null, at: Date.now(), ack: 0 };
+  notes.items.unshift(n); store.set('notes', notes);
+  noteHist.unshift({ day: notes.day, text, at: n.at, ack: 0, key }); noteHist = noteHist.slice(0, 300); store.set('noteHist', noteHist);
+  popNote(n);
+}
+function ackNote(key) {
+  const n = notes.items.find(x => x.key === key); if (!n || n.ack) return;
+  n.ack = Date.now(); store.set('notes', notes);
+  const h = noteHist.find(x => x.key === key && x.day === notes.day); if (h) { h.ack = n.ack; store.set('noteHist', noteHist); }
+  renderBell();
+}
+const NOTE_ACTIONS = { edit: ['Open Edit Mode', () => enterEdit()], same: ['Same as yesterday', () => sameAsYesterday()], problems: ['Show', () => showProblems()], update: ['Update now', () => updateWorker && updateWorker.postMessage('skip')] };
+function noteButtons(n) {
+  const a = n.action && NOTE_ACTIONS[n.action];
+  return `<div class="btns">${n.ack ? '' : `<button data-ack="${esc(n.key)}">OK, got it</button>`}${a ? `<button class="dark" data-nact="${esc(n.key)}">${esc(a[0])}</button>` : ''}</div>`;
+}
+function wireNotes(box) {
+  box.querySelectorAll('[data-ack]').forEach(b => b.onclick = (e) => { e.stopPropagation(); ackNote(b.dataset.ack); const pop = b.closest('.np'); if (pop) pop.remove(); if ($('bellbox')) openBell(); });
+  box.querySelectorAll('[data-nact]').forEach(b => b.onclick = (e) => { e.stopPropagation(); const n = notes.items.find(x => x.key === b.dataset.nact); ackNote(n.key); const pop = b.closest('.np'); if (pop) pop.remove(); closeBell(); NOTE_ACTIONS[n.action][1](); });
+}
+function popNote(n) {
+  let host = $('notepop'); if (!host) { host = document.createElement('div'); host.id = 'notepop'; document.body.appendChild(host); }
+  const d = document.createElement('div'); d.className = 'np'; d.innerHTML = esc(n.text) + noteButtons(n); host.appendChild(d); wireNotes(d);
+  setTimeout(() => d.remove(), 7000);
+  renderBell();
+}
+function renderBell() {
+  if (TV || !$('bell-n')) return;
+  if (notes.day !== noteDay()) notes = { day: noteDay(), items: [] };
+  const n = notes.items.filter(x => !x.ack).length;
+  $('bell-n').textContent = n; $('bell-n').classList.toggle('hidden', !n);
+}
+function closeBell() { const b = $('bellbox'); if (b) b.remove(); }
+function openBell(history) {
+  closeBell();
+  const box = document.createElement('div'); box.id = 'bellbox';
+  const unread = notes.items.filter(x => !x.ack), read = notes.items.filter(x => x.ack);
+  const item = (n, cls) => `<div class="nt ${cls}">${esc(n.text)}<small>${hhmm(n.at)}${n.ack ? ' · acknowledged ' + hhmm(n.ack) : ''}</small>${noteButtons(n)}</div>`;
+  box.innerHTML = history
+    ? `<div style="display:flex;justify-content:space-between;align-items:center"><b>History</b><button id="bl-back">Back</button></div>` +
+      (noteHist.map(h => `<div class="nt ${h.ack ? 'read' : ''}">${esc(h.text)}<small>${esc(h.day)} · ${hhmm(h.at)}${h.ack ? ' · acknowledged ' + hhmm(h.ack) : ' · not acknowledged'}</small></div>`).join('') || '<p class="muted">Nothing yet.</p>')
+    : `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b>Notifications</b><span><a href="#" id="bl-hist">History</a> <button id="bl-x" style="margin-left:6px">×</button></span></div>` +
+      (unread.map(n => item(n, '')).join('') || '<p class="muted">Nothing new.</p>') +
+      (read.length ? '<div class="muted" style="margin:8px 0 4px">Earlier</div>' + read.map(n => item(n, 'read')).join('') : '');
+  document.body.appendChild(box); wireNotes(box);
+  if ($('bl-x')) $('bl-x').onclick = closeBell;
+  if ($('bl-hist')) $('bl-hist').onclick = (e) => { e.preventDefault(); openBell(true); };
+  if ($('bl-back')) $('bl-back').onclick = () => openBell(false);
+}
+if (!TV) $('btn-bell').onclick = (e) => { e.stopPropagation(); if ($('bellbox')) closeBell(); else openBell(false); };
+if (!TV) document.addEventListener('click', (e) => { if ($('bellbox') && !e.target.closest('#bellbox, #btn-bell')) closeBell(); });
+
+// ---- Pins carry over: a new duty day starts with yesterday's pins and markups, saved as today's
+let carrying = false;
+async function carryPins() {
+  if (TV || edit || carrying || !data || !isToday() || !online()) return;
+  const cur = currentLayout();
+  if (!cur || cur.today || store.get('carried', '') === noteDay()) return;
+  carrying = true;
+  try {
+    const day = DAY_PREFIX + todayYmd();
+    await call('saveLayout', { layout: day, mapVersion: cur.mapVersion || MAP_VERSION, pins: cur.pins, markups: cur.markups || [] });
+    data.layouts[day] = { mapVersion: cur.mapVersion || MAP_VERSION, pins: cur.pins.map(p => Object.assign({}, p)), markups: cloneMk(cur.markups || []) };
+    store.set('data', data); store.set('carried', noteDay()); broadcast(); render();
+    note('carry-' + noteDay(), "Using yesterday's pins (" + cur.day + ") for today. To change them, open Edit Mode.", 'edit');
+  } catch (e) { /* tried again on the next refresh */ } finally { carrying = false; }
+}
+
+// ---- Start-of-day checklist (ticks itself off)
+function renderDayCheck() {
+  const box = $('daycheck'); if (!box) return;
+  if (TV || edit || !data || !isToday() || !(data.dutyDays || []).some(d => d.ymd === data.date) || store.get('dcHidden', '') === noteDay()) { box.classList.add('hidden'); return; }
+  const pl = places(), cur = currentLayout();
+  const steps = [
+    [!!(cur && cur.today), 'Check the pins on the map (Edit Mode if anything moved)'],
+    [Object.keys(pl).some(k => pl[k].active && pl[k].type !== 'Base' && statusOf(k) !== 'Inactive'), 'Set the stations working today to Active (on each card)'],
+    [live().length > 0, 'Time in the volunteers (scan, or Find a volunteer at the top)']
+  ];
+  if (steps.every(s => s[0])) { box.classList.add('hidden'); return; }
+  box.innerHTML = `<b>Start of the day</b><ol style="margin:6px 0 6px 18px;padding:0">${steps.map(s => `<li class="${s[0] ? 'done' : ''}">${s[0] ? '✓ ' : ''}${esc(s[1])}</li>`).join('')}</ol><button id="dc-x" style="font-size:12px">Hide for today</button>`;
+  box.classList.remove('hidden');
+  $('dc-x').onclick = () => { store.set('dcHidden', noteDay()); box.classList.add('hidden'); };
+}
+
+// ---- Spare IDs: handed out in order (lowest free number first), with how many are left
+function lowestFreeSpare() { const { free } = spareState(); return free[0] || ''; }
+function renderSpareLeft() {
+  if (TV || !$('spare-left')) return;
+  const { all, free } = spareState();
+  const e = $('spare-left');
+  e.classList.toggle('hidden', !all.length);
+  e.textContent = 'Spare IDs left: ' + free.length + ' of ' + all.length;
+  e.className = 'pill tvhide' + (free.length <= 3 ? ' warn' : '');
+}
+if (!TV) $('spare-left').onclick = () => sparePicker();
+if (!TV) $('btn-help').onclick = () => guide(edit ? 'edit' : '');
+// ======================= end v0.4.3 =======================
+
 function render() {
   rebuild();
   renderHeader();
   if (!data) return;
-  if (!TV) { renderCounts(); renderSpareCount(); }
+  if (!TV) { renderCounts(); renderSpareCount(); renderSpareLeft(); renderBell(); renderDayCheck(); }
+  if (!TV) setTimeout(() => document.querySelectorAll('.row[data-id]').forEach(e => e.setAttribute('draggable', 'true')), 0);   // v0.4.3: drag names onto pins
   renderAlerts();
   renderPlaces();
   renderCards();
@@ -2767,6 +3092,10 @@ function showGate(title, text) {
 function showApp() { $('gate').classList.add('hidden'); $('app').classList.remove('hidden'); render(); }
 function guide() {
   openSheet(`<h2>How the base dashboard works</h2>
+    <p><b>Start here</b>: the box at the bottom left of the map lists what to do at the start of each duty day and ticks itself off.
+    <b>Find a volunteer</b> (top, or press /) opens anyone's card by name, ID or mobile. <b>🔔</b> holds the notifications: each pops up once,
+    then waits there until you press <b>OK, got it</b>; <b>History</b> keeps every one. <b>Spare IDs left</b> shows the walk-in cards still in hand;
+    cards are handed out in order, lowest free number first. Hover any button or pin for a moment to see what it does.</p>
     <p><b>Map</b>: drag to move, scroll or pinch to zoom. <b>Recenter</b> brings back the Basilica view. Pin colours: green Active, blue Occupied,
     red Inactive; purple pins are positions (their ring shows the status); the black pin is Base. The white badge is the head count for the
     filter you picked; the teal cross means a doctor is there; a dashed outline means Active with no one yet; ▲ on top, ▼ under or inside.</p>
@@ -2797,7 +3126,7 @@ function guide() {
     on buildings, <i>Ground floor or upstairs?</i>. Each day starts with the last saved pins. <b>Save and lock</b> (needs internet)
     keeps today's pins in the tracker, and can also keep them as a named layout for a repeat day; <b>Load a layout</b> puts a named
     layout's pins back on the map.</p>
-    <p><b>Deploy</b>: on a place's card, <b>Deploy here</b> (tick people At Base, give each a role), <b>Move all</b> or <b>Call back all</b>.
+    <p><b>Deploy</b>: on a place's card, <b>Deploy here</b> (tick people At Base, give each a role), <b>Move all</b> or <b>Return all to Base</b>. <b>Edit roles</b> on the card changes who is Team Leader, Assistant Team Leader or Member (picking a role someone has swaps the two). The <b>⋯</b> beside a name: Move, Change role, Return to Base, Time out. You can also <b>drag a name</b> (from Find, a card or Base) onto a pin. After a deploy or move, <b>Undo</b> shows for 10 seconds.
     Click any name for that person's card: Deploy, Move, Call back, Time out, Update details (walk-ins).
     If the tracker refuses a lineup (team size, leaders, buddy system), choose <b>Overridden Deployment</b> (logged) or <b>Set as Standby Team</b>
     (kept at Base for that place; it can't be swapped in until it meets the rules). Buttons show "Working…" while the tracker answers.</p>
@@ -2894,7 +3223,7 @@ if ('serviceWorker' in navigator && !TV) {
 
 // ---------------- Start ----------------
 (async function start() {
-  try { await loadMap(); } catch (e) { $('map').innerHTML = '<p style="padding:20px">The map file could not be loaded.</p>'; }
+  try { await loadMap(); setupDrop(); } catch (e) { $('map').innerHTML = '<p style="padding:20px">The map file could not be loaded.</p>'; }
   if (data && data.lastDutyDay && ymd(Date.now()) > data.lastDutyDay && Date.now() - new Date(data.lastDutyDay + 'T00:00:00+08:00') > 2 * 86400000) { wipe('ended'); return; }
   if (TV) { if (data) showApp(); else showGate('TV view', 'Open the dashboard on this laptop first, then open the TV view from it.'); $('gbtn').innerHTML = ''; return; }
   if (data && data.officer) {
