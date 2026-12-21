@@ -18,6 +18,13 @@
   web app address and the new Google Client ID), then upload this file again. The address is the scanner's address plus
   dashboard/ (https://fritzxgab.github.io/sinulog-tod-scanner/dashboard/). TEST COPY: add ?test to the address.
 
+  v0.4.4 22 Dec 2026 Step 3b round 3, part 2 (decided by Fritz 16 Dec; needs back end v0.14):
+                     Notifications are kept in the tracker (Notifications tab), and History shows every laptop's.
+                     Spare ID cards (Menu, or Cards… beside the count): cards not returned with who has them and their mobile,
+                     Card returned, Mark as lost and Found it. A returning walk-in is offered the card they had before.
+                     Chairs and beds capacity: today only, or kept with the layout for the next days; more in use than the
+                     capacity shows in red and never blocks. A new day starts with nothing in use.
+
   v0.4.2 15 Dec 2026 After Fritz's test of v0.4.1 (decided by Fritz; needs back end v0.12.2):
                      Live view first: every action (deploy, move, call back, statuses, chairs and beds, and now Standby
                      Teams too: new team, add people, roles, deploy or swap in, remove) shows at once on the laptop and the TV,
@@ -376,6 +383,7 @@
 <div id="menu" class="hidden">
   <button id="m-sync">Refresh now</button>
   <button id="m-same">Same as yesterday (place statuses)</button>
+  <button id="m-cards">Spare ID cards…</button>
   <button id="m-problems">Problems</button>
   <button id="m-guide">How this works</button>
   <button id="m-signout">Sign out</button>
@@ -465,7 +473,7 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '0.4.3';
+const APP_VERSION = '0.4.4';
 const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);
 const TV = /[?&]tv\b/.test(location.search);
 const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
@@ -1102,10 +1110,10 @@ function renderCard(code, box) {
   const pills = [`<span class="status s-${esc(st)}">${esc(st)}</span>`];
   if (!isBase) pills.push(`<span class="pill" style="background:var(--band)">${here.length}${p.max ? ' of ' + p.max + ' max' : ''}${p.min ? ' · min ' + p.min : ''}</span>`);
   // v0.4.1: chairs and beds in use, with − and + (capacity is set in Edit Mode > Places…)
-  const cb = (key, cap, label) => cap ? `<span class="pill" style="background:var(--band);display:inline-flex;gap:6px;align-items:center">${label}
+  const cb = (key, cap, label) => cap || usedOf(code, key) ? `<span class="pill" style="background:var(--band);${usedOf(code, key) > cap ? 'color:#b91c1c;' : ''}display:inline-flex;gap:6px;align-items:center">${label}
     <button data-cb="${key}" data-d="-1" style="padding:0 8px"${usedOf(code, key) <= 0 ? ' disabled' : ''}>−</button><b>${usedOf(code, key)}/${cap}</b>
     <button data-cb="${key}" data-d="1" style="padding:0 8px"${usedOf(code, key) >= cap ? ' disabled' : ''}>+</button></span>` : '';
-  const cbRow = isBase ? '' : (p.chairs || p.beds) ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px">${cb('chairsUsed', p.chairs, 'Chairs in use')}${cb('bedsUsed', p.beds, 'Beds in use')}</div>`
+  const cbRow = isBase ? '' : (capOf(code, 'chairs') || capOf(code, 'beds') || usedOf(code, 'chairsUsed') || usedOf(code, 'bedsUsed')) ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px">${cb('chairsUsed', capOf(code, 'chairs'), 'Chairs in use')}${cb('bedsUsed', capOf(code, 'beds'), 'Beds in use')}</div>`
     : '';
   const waitingStatus = queue.ops.some(o => o.action === 'status' && o.data.code === code);
   const teams = teamsNow().filter(t => t.place === code);
@@ -1187,8 +1195,8 @@ function renderTvCard(code, box) {
   const pills = [`<span class="status s-${esc(st)}">${esc(st)}</span>`];
   if (!isBase) pills.push(`<span class="pill" style="background:var(--band)">${here.length}${p.min ? ' of min ' + p.min : ''}${p.max ? ' · max ' + p.max : ''}</span>`);
   else pills.push(`<span class="pill" style="background:var(--band)">${here.length} at Base</span>`);
-  if (p.chairs) pills.push(`<span class="pill" style="background:var(--band)">Chairs ${b.chairsUsed || 0}/${p.chairs}</span>`);
-  if (p.beds) pills.push(`<span class="pill" style="background:var(--band)">Beds ${b.bedsUsed || 0}/${p.beds}</span>`);
+  if (capOf(code, 'chairs') || b.chairsUsed) pills.push(`<span class="pill" style="background:var(--band)${(b.chairsUsed || 0) > capOf(code, 'chairs') ? ';color:#b91c1c' : ''}">Chairs ${b.chairsUsed || 0}/${capOf(code, 'chairs')}</span>`);
+  if (capOf(code, 'beds') || b.bedsUsed) pills.push(`<span class="pill" style="background:var(--band)${(b.bedsUsed || 0) > capOf(code, 'beds') ? ';color:#b91c1c' : ''}">Beds ${b.bedsUsed || 0}/${capOf(code, 'beds')}</span>`);
   const alerts = (b.alerts || []).map(a => `<div class="alert" style="cursor:default">${esc(a)}</div>`).join('');
   box.innerHTML = `<div class="pc-head"><h2>${esc(p.label)} · ${esc(p.name)}</h2>${cards.length >= 2 ? '<button class="ca" data-act="closeall">Close all</button>' : ''}<button class="x" data-act="x" aria-label="Close">×</button></div>
     ${sub ? '<div class="muted" style="margin:6px 0 2px">' + esc(sub) + '</div>' : ''}
@@ -1349,7 +1357,7 @@ function markDirty() { edit.dirty = true; saveDraft(); render(); }
 
 function enterEdit() {
   if (TV || edit || !data) return;
-  const fromPins = (pins) => (pins || []).map(p => ({ code: String(p.code).toUpperCase(), x: +p.x, y: +p.y, level: p.level || 'Ground' }))
+  const fromPins = (pins) => (pins || []).map(p => ({ code: String(p.code).toUpperCase(), x: +p.x, y: +p.y, level: p.level || 'Ground', chairs: p.chairs, beds: p.beds }))
     .filter(p => !isNaN(p.x) && !isNaN(p.y));
   const start = (target) => {
     const lay = currentLayout();
@@ -1707,8 +1715,8 @@ function placeForm(code) {
     <label class="check"><input type="checkbox" id="pf-atl"${roles.includes('Assistant Team Leader') ? ' checked' : ''}> Has an Assistant Team Leader</label>
     <div style="display:flex;gap:10px"><div style="flex:1"><label>Min team size</label><input id="pf-min" type="number" min="0" value="${p && p.min ? p.min : ''}"></div>
     <div style="flex:1"><label>Max volunteers</label><input id="pf-max" type="number" min="0" value="${p && p.max ? p.max : ''}"></div></div>
-    <div style="display:flex;gap:10px"><div style="flex:1"><label>Chairs (capacity)</label><input id="pf-chairs" type="number" min="0" value="${p && p.chairs ? p.chairs : ''}"></div>
-    <div style="flex:1"><label>Beds (capacity)</label><input id="pf-beds" type="number" min="0" value="${p && p.beds ? p.beds : ''}"></div></div>`}
+    <div style="display:flex;gap:10px"><div style="flex:1"><label>Chairs (usual number)</label><input id="pf-chairs" type="number" min="0" value="${p && p.chairs ? p.chairs : ''}"></div>
+    <div style="flex:1"><label>Beds (usual number)</label><input id="pf-beds" type="number" min="0" value="${p && p.beds ? p.beds : ''}"></div></div>`}
     <label>Description <span class="muted">(shown after the name, e.g. "Garage Station")</span></label><input id="pf-desc" maxlength="80" value="${esc(p ? p.description || '' : '')}" autocomplete="off">
     ${isNew ? '<p class="muted" style="font-size:12px">Only stations can be Occupied. After adding, place its pin on the map.</p>' : ''}
     <p class="err hidden" id="pf-err"></p>
@@ -1863,7 +1871,7 @@ function loadFlow() {
   $('ld-go').onclick = () => {
     const n = $('ld-n').value;
     ask('Load "' + n + '"?', 'Replace the pins and markups on the map with the ' + (ls[n].pins || []).length + ' pins and ' + (ls[n].markups || []).length + ' markups of "' + n + '"? You still need to Save and lock.', 'Load it', () => {
-      edit.pins = (ls[n].pins || []).map(p => ({ code: String(p.code).toUpperCase(), x: +p.x, y: +p.y, level: p.level || 'Ground' })).filter(p => !isNaN(p.x) && !isNaN(p.y));
+      edit.pins = (ls[n].pins || []).map(p => ({ code: String(p.code).toUpperCase(), x: +p.x, y: +p.y, level: p.level || 'Ground', chairs: p.chairs, beds: p.beds })).filter(p => !isNaN(p.x) && !isNaN(p.y));
       edit.markups = cloneMk(ls[n].markups); edit.sel = []; edit.undo = [];
       markDirty(); toast('Loaded "' + n + '". Check the pins, then Save and lock.');
     });
@@ -1920,7 +1928,7 @@ async function doSave(named, btn, onlyNamed) {
   if (working) { toast('Still working on the last action…'); return; }
   if (!online()) { toast('Saving needs internet. Your pin changes stay on this laptop until then.'); return; }
   lockUi(true, btn);
-  const pins = edit.pins.map(p => ({ code: p.code, x: round1(+p.x), y: round1(+p.y), level: p.level || 'Ground' }));
+  const pins = edit.pins.map(p => ({ code: p.code, x: round1(+p.x), y: round1(+p.y), level: p.level || 'Ground', chairs: p.chairs, beds: p.beds }));
   const markups = cloneMk(edit.markups);
   const day = DAY_PREFIX + todayYmd();
   try {
@@ -1930,8 +1938,10 @@ async function doSave(named, btn, onlyNamed) {
       data.layouts[day] = { mapVersion: MAP_VERSION, pins: pins.map(p => Object.assign({}, p)), markups: cloneMk(markups) };
     }
     if (named) {
-      await call('saveLayout', { layout: named, mapVersion: MAP_VERSION, pins, markups });
-      data.layouts[named] = { mapVersion: MAP_VERSION, pins: pins.map(p => Object.assign({}, p)), markups: cloneMk(markups) };
+      // v0.4.4: a named layout keeps the chairs and beds as they are now (editing it later keeps its own)
+      const named1 = onlyNamed ? pins : pins.map(p => Object.assign({}, p, { chairs: capOf(p.code, 'chairs'), beds: capOf(p.code, 'beds') }));
+      await call('saveLayout', { layout: named, mapVersion: MAP_VERSION, pins: named1, markups });
+      data.layouts[named] = { mapVersion: MAP_VERSION, pins: named1.map(p => Object.assign({}, p)), markups: cloneMk(markups) };
     }
     store.set('data', data); broadcast();
     edit = null; mk = null; store.del('draft');
@@ -2202,8 +2212,44 @@ function record(scanned, holder, action, linkId) {
 function spareState() {
   const all = Object.values(byId).filter(p => /^Spare/.test(p.type || '') && p.usable !== false).map(p => p.id).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const onDuty = {}; live().forEach(q => onDuty[q.id] = true);
-  const free = all.filter(c => { const h = holderOf(c); return !h || !onDuty[h]; });
-  return { all, free };
+  const out = {}; cardsNotReturned().forEach(c => out[c.card] = true);   // v0.4.4
+  const free = all.filter(c => { const h = holderOf(c); return !cardLost(c) && !out[c] && (!h || !onDuty[h]); });
+  return { all: all.filter(c => !cardLost(c)), free, out: Object.keys(out).length };
+}
+/** Marked as lost: this laptop's newest change waiting to upload, else the tracker's. */
+function cardLost(c) {
+  const o = queue.ops.filter(x => x.action === 'markCard' && x.data.card === c).pop();
+  return o ? !!o.data.lost : !!(byId[c] && byId[c].lost);
+}
+/** Cards still out from an earlier day: [{ card, holder, name, mobile, day }], without those handed back on this laptop. */
+function cardsNotReturned() {
+  return ((data && data.cardsOut) || []).filter(c => !cardLost(c.card) && !queue.scans.some(s => s.id === c.card) && !queue.links.some(l => l.card === c.card));
+}
+/** Spare ID cards (v0.4.4): not returned, lost, with someone now, in hand. */
+function cardsSheet() {
+  const every = Object.values(byId).filter(p => /^Spare/.test(p.type || '')).map(p => p.id).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const { free } = spareState(), out = cardsNotReturned(), lost = every.filter(cardLost);
+  const onDuty = {}; live().forEach(q => onDuty[q.id] = true);
+  const using = every.filter(c => !cardLost(c) && holderOf(c) && onDuty[holderOf(c)]);
+  const lostB = (c) => `<button data-lost="${esc(c)}">Mark as lost</button>`;
+  const row = (c, who, btns) => `<div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="nm" style="flex:1;min-width:180px"><b>${esc(c)}</b>${who ? '<br><small>' + who + '</small>' : ''}</span>${btns}</div>`;
+  const part = (title, list, empty) => `<h3 style="margin:14px 0 4px;font-size:15px">${title} (${list.length})</h3>${list.join('') || (empty ? '<p class="muted" style="margin:0">' + empty + '</p>' : '')}`;
+  openSheet(`<h2>Spare ID cards</h2>
+    ${every.length ? '' : '<p class="muted">No Spare IDs made yet.</p>'}
+    ${part('Not returned', out.map(c => row(c.card, esc(c.name) + (c.mobile ? ' · ' + esc(c.mobile) : ' · no mobile') + ' · since ' + esc(c.day), `<button class="dark" data-back="${esc(c.card)}">Card returned</button>` + lostB(c.card))), 'Every card came back.')}
+    ${part('With someone now', using.map(c => row(c, esc(person(holderOf(c)).name), lostB(c))), 'Nobody has a Spare ID now.')}
+    ${lost.length ? part('Lost', lost.map(c => row(c, 'Not handed out. The other numbers stay the same.', `<button class="dark" data-found="${esc(c)}">Found it</button>`))) : ''}
+    ${part('In hand', free.map(c => row(c, '', lostB(c))), 'None left.')}
+    <div class="actions"><button class="dark" id="cd-x">Close</button></div>`);
+  $('cd-x').onclick = closeSheet;
+  const each = (k, fn) => $('sheet').querySelectorAll('[data-' + k + ']').forEach(b => b.onclick = () => fn(b.dataset[k]));
+  each('back', (c) => {
+    queue.scans.push({ scanId: 'S-' + dev.code + '-' + uid(), time: new Date().toISOString(), id: c, device: devName(), action: 'Return', holder: c });
+    saveQueue(); render(); soon(300); cardsSheet(); toast(c + ' is back in hand.');
+  });
+  each('lost', (c) => ask('Mark ' + c + ' as lost?', 'It is no longer handed out, and a phone that scans it shows a warning. The other cards keep their numbers. You can undo this with "Found it".', 'Mark as lost',
+    () => { pushOp('markCard', { card: c, lost: true }, c + ' marked as lost'); cardsSheet(); }));
+  each('found', (c) => { pushOp('markCard', { card: c, lost: false }, c + ' found'); cardsSheet(); });
 }
 function renderSpareCount() {
   const { all, free } = spareState();
@@ -2211,7 +2257,8 @@ function renderSpareCount() {
   if (!all.length) { el.className = 'note'; el.textContent = 'No Spare IDs made yet (Settings > Spare IDs, then FINAL: Make Spare IDs).'; return; }
   const low = free.length <= Math.max(3, Math.ceil(all.length * 0.1));
   el.className = 'note' + (low ? ' warn' : '');
-  el.textContent = 'Spare IDs free: ' + free.length + ' of ' + all.length + (free.length ? (low ? '. Running low.' : '') : '. All in use: walk-ins need a Spare ID, so time one out or raise Settings > Usable Spare IDs.');
+  el.innerHTML = '<a href="#" id="sc-open" style="float:right">Cards…</a>' + 'Spare IDs free: ' + free.length + ' of ' + all.length + (free.length ? (low ? '. Running low.' : '') : '. All in use: walk-ins need a Spare ID, so time one out or raise Settings &gt; Usable Spare IDs.');
+  $('sc-open').onclick = (e) => { e.preventDefault(); cardsSheet(); };
 }
 function sparePicker() {
   const { all, free } = spareState();
@@ -2260,7 +2307,14 @@ function pickPerson(card, doctors) {
   };
   const chosen = (id) => {
     const p = byId[id];
-    const go = () => { closeSheet(); makeLink(card, id); };
+    const mine = spareState().free.find(c => c !== card && holderOf(c) === id);   // v0.4.4: the card they had before
+    const go = () => {
+      if (!mine) { closeSheet(); makeLink(card, id); return; }
+      openSheet(`<h2>Same card as before?</h2><p><b>${esc(p.name)}</b> had card <b>${esc(mine)}</b> last time, and it is free.</p>
+        <div class="actions"><button class="dark" id="pc-same">Give ${esc(mine)} again</button><button id="pc-new">Give ${esc(card)}</button></div>`);
+      $('pc-same').onclick = () => { closeSheet(); makeLink(mine, id); };
+      $('pc-new').onclick = () => { closeSheet(); makeLink(card, id); };
+    };
     if (isWalkin(p) && String((p.walkin || {})['Consent Year'] || '') !== dutyYear()) consentAgain(p, go); else go();
   };
   $('sheet').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; $('sheet').querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === b)); draw(); });
@@ -2560,6 +2614,21 @@ function setStatus(code, status) {
     queueOp('status', { code, status: 'Occupied', organization: org, personnel: n, until }, pl.name + ': Occupied by ' + org);
   };
 }
+/**
+ * Chairs or beds capacity today (v0.4.4), the newest layer that has a number: today's change (waiting on this laptop, then in
+ * the tracker), the day's layout, the Stations tab. key = 'chairs' or 'beds'.
+ */
+function capOf(code, key) {
+  const k = key === 'chairs' ? 'chairCap' : 'bedCap';
+  const has = (v) => v !== undefined && v !== null && v !== '';
+  const o = queue.ops.filter(x => x.action === 'status' && x.data.code === code && has(x.data[k])).pop();
+  if (o) return +o.data[k];
+  const st = ((data && data.status) || []).find(x => x.code === code) || {};
+  if (has(st[k])) return +st[k];
+  const pin = pinOf(code) || {};
+  if (has(pin[key])) return +pin[key];
+  return +((places()[code] || {})[key]) || 0;
+}
 /** Chairs or beds in use: this laptop's newest change waiting to upload, else the tracker's. */
 function usedOf(code, key) {
   const o = queue.ops.filter(x => x.action === 'status' && x.data.code === code && x.data[key] !== undefined).pop();
@@ -2568,35 +2637,47 @@ function usedOf(code, key) {
 }
 /** − or + on a card (v0.4.1): saved on this laptop at once and sent in order, like any status change. Never locked. */
 function cbStep(code, key, delta) {
-  const p = places()[code], cap = key === 'chairsUsed' ? p.chairs : p.beds;
-  const v = Math.max(0, Math.min(cap, usedOf(code, key) + delta));
-  if (v === usedOf(code, key)) return;
+  const p = places()[code], cap = capOf(code, key === 'chairsUsed' ? 'chairs' : 'beds'), now = usedOf(code, key);
+  const v = delta > 0 ? (now >= cap ? now : now + delta) : Math.max(0, now + delta);   // one by one, also when over the capacity
+  if (v === now) return;
   const d = { code, status: statusOf(code) }; d[key] = v;
   queue.ops.push({ opId: 'OP-' + dev.code + '-' + uid(), action: 'status', data: d, label: p.name + ': ' + (key === 'chairsUsed' ? 'chairs' : 'beds') + ' in use ' + v, at: new Date().toISOString() });
   saveQueue(); render();
 }
 function chairsBeds(code) {
-  const pl = places()[code];
+  const pl = places()[code], c0 = capOf(code, 'chairs'), b0 = capOf(code, 'beds');
   openSheet(`<h2>${esc(pl.name)}: chairs and beds</h2>
-    <div style="display:flex;gap:10px"><div style="flex:1"><label>Chairs (capacity)</label><input id="cb-cc" type="number" min="0" value="${pl.chairs || 0}"></div>
+    <div style="display:flex;gap:10px"><div style="flex:1"><label>Chairs here</label><input id="cb-cc" type="number" min="0" value="${c0}"></div>
     <div style="flex:1"><label>Chairs in use</label><input id="cb-c" type="number" min="0" value="${usedOf(code, 'chairsUsed')}"></div></div>
-    <div style="display:flex;gap:10px"><div style="flex:1"><label>Beds (capacity)</label><input id="cb-bc" type="number" min="0" value="${pl.beds || 0}"></div>
+    <div style="display:flex;gap:10px"><div style="flex:1"><label>Beds here</label><input id="cb-bc" type="number" min="0" value="${b0}"></div>
     <div style="flex:1"><label>Beds in use</label><input id="cb-b" type="number" min="0" value="${usedOf(code, 'bedsUsed')}"></div></div>
-    <p class="muted" style="font-size:12px">A new capacity is saved in the tracker at once (needs internet). Chairs and beds in use also work offline; use − and + on the card for quick changes.</p>
+    <label class="check"><input type="checkbox" id="cb-keep"> Also use these numbers of chairs and beds on the next days</label>
+    <p class="muted" style="font-size:12px">Without the tick, a new number of chairs or beds counts for today only. In use starts at 0 each day; use − and + on the card for quick changes.</p>
     <p class="err hidden" id="cb-err"></p>
     <div class="actions"><button class="dark" id="cb-go">Save</button><button id="cb-x">Cancel</button></div>`);
   $('cb-x').onclick = closeSheet;
-  $('cb-go').onclick = async (e) => {
-    const cc = Math.max(0, +$('cb-cc').value || 0), bc = Math.max(0, +$('cb-bc').value || 0);
-    const c = Math.max(0, +$('cb-c').value || 0), bb = Math.max(0, +$('cb-b').value || 0);
-    if (c > cc || bb > bc) { $('cb-err').textContent = 'In use can\'t be more than the capacity.'; $('cb-err').classList.remove('hidden'); return; }
-    if (cc !== (pl.chairs || 0) || bc !== (pl.beds || 0)) {
-      const r = await runNow('savePlace', { code, chairs: cc, beds: bc }, pl.name + ': chairs and beds capacity', e.currentTarget);
-      if (!r) return;
-      afterPlaces(r);
-    }
-    if (c !== usedOf(code, 'chairsUsed') || bb !== usedOf(code, 'bedsUsed')) queueOp('status', { code, status: statusOf(code), chairsUsed: c, bedsUsed: bb }, pl.name + ': chairs and beds in use');
-    else closeSheet();
+  $('cb-go').onclick = async () => {
+    const num = (id) => Math.max(0, Math.round(+$(id).value || 0));
+    const cc = num('cb-cc'), bc = num('cb-bc'), c = num('cb-c'), bb = num('cb-b'), keep = $('cb-keep').checked;
+    const err = (m) => { $('cb-err').textContent = m; $('cb-err').classList.remove('hidden'); };
+    const lay = currentLayout();
+    if (keep && !online()) return err('Keeping it for the next days needs internet. Untick it to save for today only.');
+    if (keep && !(lay && lay.today && pinOf(code))) return err("Keeping it for the next days needs today's pins saved first (Edit Mode, then Save and lock).");
+    const d = { code, status: statusOf(code) };
+    if (cc !== c0) d.chairCap = cc;
+    if (bc !== b0) d.bedCap = bc;
+    if (c !== usedOf(code, 'chairsUsed')) d.chairsUsed = c;
+    if (bb !== usedOf(code, 'bedsUsed')) d.bedsUsed = bb;
+    if (Object.keys(d).length > 2) queueOp('status', d, pl.name + ': chairs and beds'); else closeSheet();
+    if (!keep) return;
+    // Saved with today's layout, which the next days start from
+    try {
+      const pins = lay.pins.map(p => Object.assign({}, p, String(p.code).toUpperCase() === code ? { chairs: cc, beds: bc } : {}));
+      await call('saveLayout', { layout: lay.name, mapVersion: lay.mapVersion || MAP_VERSION, pins });
+      if (data.layouts[lay.name]) data.layouts[lay.name].pins = pins;
+      store.set('data', data); broadcast(); render();
+      toast(pl.name + ': chairs and beds kept for the next days.');
+    } catch (e) { toast((e.message || 'Could not save') + '. Saved for today only: try again for the next days.'); }
   };
 }
 // Standby Teams (need internet)
@@ -2643,6 +2724,7 @@ async function sendWaiting() {
     if (take.walkins.length || take.updates.length || take.links.length) rosterChanged = true;
     saveQueue();
   }
+  if (queue.ops.some(o => o.action === 'markCard')) rosterChanged = true;
   // v0.4.2: the actions go together in one request (40 at a time); the tracker answers each one and sends the new picture
   const done = [], refused = [];
   while (queue.ops.length) {
@@ -2703,6 +2785,10 @@ function renderHeader() {
     if (!any && anyPins()) note('inactive-' + data.date, "All places are Inactive today. Set each place on its card (Active, Occupied or Inactive), or copy yesterday's statuses.", 'same');
     else if (!any) note('nopins-' + data.date, 'No pins on the map yet, so no place can be set Active. Place the pins in Edit Mode.', 'edit');
     carryPins();
+  }
+  if (!TV && data && isToday()) {
+    const out = cardsNotReturned();
+    if (out.length) note('cardsout-' + out.map(c => c.card).join(','), out.length + ' Spare ID card(s) not returned: ' + out.slice(0, 5).map(c => c.card + ' (' + c.name + ')').join(', ') + (out.length > 5 ? '…' : '') + '. Call them, then press Card returned or Mark as lost.', 'cards');
   }
   if (!TV && edit && edit.dirty) b.push('<div>Pin changes not saved yet (kept on this laptop). Save and lock needs internet.</div>');
   if (!TV && problems.length) note('problems-' + problems.length, problems.length + ' saved action(s) were refused by the tracker. Open them to see why and what to do.', 'problems');
@@ -2857,16 +2943,27 @@ function note(key, text, action) {
   if (had) { had.text = text; had.action = action || null; store.set('notes', notes); return; }
   const n = { key, text, action: action || null, at: Date.now(), ack: 0 };
   notes.items.unshift(n); store.set('notes', notes);
-  noteHist.unshift({ day: notes.day, text, at: n.at, ack: 0, key }); noteHist = noteHist.slice(0, 300); store.set('noteHist', noteHist);
+  noteHist.unshift({ day: notes.day, text, at: n.at, ack: 0, key, id: 'N-' + (dev ? dev.code : 'X') + '-' + uid() }); noteHist = noteHist.slice(0, 300); store.set('noteHist', noteHist);
   popNote(n);
 }
 function ackNote(key) {
   const n = notes.items.find(x => x.key === key); if (!n || n.ack) return;
   n.ack = Date.now(); store.set('notes', notes);
-  const h = noteHist.find(x => x.key === key && x.day === notes.day); if (h) { h.ack = n.ack; store.set('noteHist', noteHist); }
+  const h = noteHist.find(x => x.key === key && x.day === notes.day); if (h) { h.ack = n.ack; h.sent = 0; store.set('noteHist', noteHist); }
   renderBell();
 }
-const NOTE_ACTIONS = { edit: ['Open Edit Mode', () => enterEdit()], same: ['Same as yesterday', () => sameAsYesterday()], problems: ['Show', () => showProblems()], update: ['Update now', () => updateWorker && updateWorker.postMessage('skip')] };
+/** v0.4.4: notifications (and who acknowledged them) go to the tracker's Notifications tab, with the other changes. */
+async function sendNotes() {
+  noteHist.forEach(h => { if (!h.id) h.id = 'N-' + (dev ? dev.code : 'X') + '-' + h.at.toString(36) + '-' + h.key.slice(0, 12); });
+  const list = noteHist.filter(h => !h.sent).slice(0, 100);
+  if (!list.length) return;
+  const sent = list.map(h => ({ id: h.id, day: h.day, text: h.text, at: h.at, ack: h.ack || 0 }));
+  await call('notes', { items: sent });
+  sent.forEach(x => { const h = noteHist.find(y => y.id === x.id); if (h && (h.ack || 0) === x.ack) h.sent = 1; });
+  store.set('noteHist', noteHist);
+}
+let noteAll = null;      // every laptop's notifications, from the tracker (History)
+const NOTE_ACTIONS = { edit: ['Open Edit Mode', () => enterEdit()], same: ['Same as yesterday', () => sameAsYesterday()], problems: ['Show', () => showProblems()], cards: ['Show the cards', () => cardsSheet()], update: ['Update now', () => updateWorker && updateWorker.postMessage('skip')] };
 function noteButtons(n) {
   const a = n.action && NOTE_ACTIONS[n.action];
   return `<div class="btns">${n.ack ? '' : `<button data-ack="${esc(n.key)}">OK, got it</button>`}${a ? `<button class="dark" data-nact="${esc(n.key)}">${esc(a[0])}</button>` : ''}</div>`;
@@ -2887,6 +2984,11 @@ function renderBell() {
   const n = notes.items.filter(x => !x.ack).length;
   $('bell-n').textContent = n; $('bell-n').classList.toggle('hidden', !n);
 }
+async function loadNoteAll() {
+  if (!online()) return;
+  try { await sendNotes(); noteAll = (await call('noteHistory', {})).items || []; } catch (e) { return; }
+  if ($('bl-back')) openBell(true);
+}
 function closeBell() { const b = $('bellbox'); if (b) b.remove(); }
 function openBell(history) {
   closeBell();
@@ -2895,13 +2997,14 @@ function openBell(history) {
   const item = (n, cls) => `<div class="nt ${cls}">${esc(n.text)}<small>${hhmm(n.at)}${n.ack ? ' · acknowledged ' + hhmm(n.ack) : ''}</small>${noteButtons(n)}</div>`;
   box.innerHTML = history
     ? `<div style="display:flex;justify-content:space-between;align-items:center"><b>History</b><button id="bl-back">Back</button></div>` +
-      (noteHist.map(h => `<div class="nt ${h.ack ? 'read' : ''}">${esc(h.text)}<small>${esc(h.day)} · ${hhmm(h.at)}${h.ack ? ' · acknowledged ' + hhmm(h.ack) : ' · not acknowledged'}</small></div>`).join('') || '<p class="muted">Nothing yet.</p>')
+      `<p class="muted" style="font-size:12px;margin:4px 0">${noteAll ? 'From every laptop, kept in the tracker.' : online() ? 'Loading from the tracker…' : 'No internet: this laptop only.'}</p>` +
+      ((noteAll || noteHist).map(h => `<div class="nt ${h.ack ? 'read' : ''}">${esc(h.text)}<small>${esc(h.day)} · ${hhmm(h.at)}${h.ack ? ' · acknowledged ' + hhmm(h.ack) + (h.by ? ' by ' + esc(h.by) : '') : ' · not acknowledged'}</small></div>`).join('') || '<p class="muted">Nothing yet.</p>')
     : `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b>Notifications</b><span><a href="#" id="bl-hist">History</a> <button id="bl-x" style="margin-left:6px">×</button></span></div>` +
       (unread.map(n => item(n, '')).join('') || '<p class="muted">Nothing new.</p>') +
       (read.length ? '<div class="muted" style="margin:8px 0 4px">Earlier</div>' + read.map(n => item(n, 'read')).join('') : '');
   document.body.appendChild(box); wireNotes(box);
   if ($('bl-x')) $('bl-x').onclick = closeBell;
-  if ($('bl-hist')) $('bl-hist').onclick = (e) => { e.preventDefault(); openBell(true); };
+  if ($('bl-hist')) $('bl-hist').onclick = (e) => { e.preventDefault(); noteAll = null; openBell(true); loadNoteAll(); };
   if ($('bl-back')) $('bl-back').onclick = () => openBell(false);
 }
 if (!TV) $('btn-bell').onclick = (e) => { e.stopPropagation(); if ($('bellbox')) closeBell(); else openBell(false); };
@@ -2943,10 +3046,10 @@ function renderDayCheck() {
 function lowestFreeSpare() { const { free } = spareState(); return free[0] || ''; }
 function renderSpareLeft() {
   if (TV || !$('spare-left')) return;
-  const { all, free } = spareState();
+  const { all, free, out } = spareState();
   const e = $('spare-left');
   e.classList.toggle('hidden', !all.length);
-  e.textContent = 'Spare IDs left: ' + free.length + ' of ' + all.length;
+  e.textContent = 'Spare IDs left: ' + free.length + ' of ' + all.length + (out ? ' · ' + out + ' not returned' : '');
   e.className = 'pill tvhide' + (free.length <= 3 ? ' warn' : '');
 }
 if (!TV) $('spare-left').onclick = () => sparePicker();
@@ -3034,6 +3137,7 @@ async function refresh(manual, first) {
     if (manual || forceSend || Date.now() - lastSend >= BATCH_MS || queue.ops.length >= 30) {
       forceSend = false;
       rosterChanged = await sendWaiting();
+      try { await sendNotes(); } catch (e) { if (e.code) throw e; /* kept on the laptop, sent next time */ }
       lastSend = Date.now();
     }
     const needBoot = !data || !data.bootAt || Date.now() - data.bootAt > BOOT_MS || data.date !== ymd(Date.now()) || manual || rosterChanged;
@@ -3072,7 +3176,8 @@ $('btn-tv').onclick = () => {
 
 // ---------------- Erase ----------------
 function wipe(reason) {
-  ['auth', 'session', 'data', 'queue', 'links', 'problems', 'draft'].forEach(store.del);
+  ['auth', 'session', 'data', 'queue', 'links', 'problems', 'draft', 'notes', 'noteHist'].forEach(store.del);
+  notes = { day: '', items: [] }; noteHist = [];
   edit = null; cards = [];
   auth = null; session = null; data = null; queue = { views: [] }; fixQueue(); links = []; problems = []; byId = {};
   closeSheet();
@@ -3095,7 +3200,8 @@ function guide() {
     <p><b>Start here</b>: the box at the bottom left of the map lists what to do at the start of each duty day and ticks itself off.
     <b>Find a volunteer</b> (top, or press /) opens anyone's card by name, ID or mobile. <b>🔔</b> holds the notifications: each pops up once,
     then waits there until you press <b>OK, got it</b>; <b>History</b> keeps every one. <b>Spare IDs left</b> shows the walk-in cards still in hand;
-    cards are handed out in order, lowest free number first. Hover any button or pin for a moment to see what it does.</p>
+    cards are handed out in order, lowest free number first. <b>Spare ID cards…</b> (Menu, or <b>Cards…</b> beside the count) lists the cards not returned
+    with the holder's name and mobile; press <b>Card returned</b> when one comes back, <b>Mark as lost</b> if it won't, and <b>Found it</b> if it turns up. Spare IDs are never timed out by themselves. Hover any button or pin for a moment to see what it does.</p>
     <p><b>Map</b>: drag to move, scroll or pinch to zoom. <b>Recenter</b> brings back the Basilica view. Pin colours: green Active, blue Occupied,
     red Inactive; purple pins are positions (their ring shows the status); the black pin is Base. The white badge is the head count for the
     filter you picked; the teal cross means a doctor is there; a dashed outline means Active with no one yet; ▲ on top, ▼ under or inside.</p>
@@ -3107,9 +3213,10 @@ function guide() {
     <p><b>Places</b>: click a pin or a row in Places to open its card over the map (× closes it). Up to 3 cards can be open at once:
     drag a card by its title bar, click it to bring it to the front; opening a 4th takes the oldest card's spot; <b>Close all</b> in a card's title bar closes them all.
     A place needs its pin on the map before it can be set Active or Occupied.</p>
+    <p><b>Chairs and beds…</b> (on a place's card): how many are there and how many are in use. A new number counts for today; tick the box to keep it for the next days.
+    More in use than there are shows in red but is still allowed.</p>
     <p><b>Legend</b>: click an item (for example Inactive or Position) to highlight those pins and bring them to the top; click it again to clear.
     <b>Aa</b> (beside the zoom buttons) shows or hides every pin's label; a place card or the pin in Edit Mode hides or shows one label.</p>
-    <p><b>One action at a time per place</b>: while online, a place shows "Waiting for the tracker" until its last action is confirmed (a few seconds); other places still work.</p>
     <p><b>Places…</b> (in Edit Mode): add a station or position, change a place's name, short label, roles, team sizes or
     <b>description</b> (shown after its name, e.g. "Station 7 · ▼ Garage Station"), remove a place (when it is Inactive, with
     nobody there and no Standby Team) or bring a removed one back. Clicking a pin in Edit Mode also changes its description.
@@ -3149,6 +3256,7 @@ document.addEventListener('click', (e) => { if (!$('menu').contains(e.target)) $
 $('m-sync').onclick = () => { $('menu').classList.add('hidden'); refresh(true); };
 $('m-guide').onclick = () => { $('menu').classList.add('hidden'); guide(); };
 $('m-same').onclick = () => { $('menu').classList.add('hidden'); sameAsYesterday(); };
+$('m-cards').onclick = () => { $('menu').classList.add('hidden'); cardsSheet(); };
 $('m-problems').onclick = () => { $('menu').classList.add('hidden'); showProblems(); };
 function sameAsYesterday() {
   if (!anyPins()) { toast('No pins on the map yet: places can only be set Active once their pins are placed (Edit Mode).'); return; }

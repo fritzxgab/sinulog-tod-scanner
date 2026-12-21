@@ -6,6 +6,7 @@
  * WHEN YOU CHANGE ANY DASHBOARD FILE: raise the number in VERSION below (for example to 0.2), then upload.
  * The laptop shows "A new version of the dashboard is ready" the next time it opens with internet.
  *
+ *  dashboard-0.4.4 22 Dec 2026 Notifications kept in the tracker, Spare ID cards (returned, lost, found), chairs and beds kept with the layout.
  *  dashboard-0.4.3 15 Dec 2026 Live view first and batch submissions; Standby Team deploy and roles; chairs and beds on the card; walk-ins need a Spare ID.
  *  dashboard-0.4.1 15 Dec 2026 Faster updates, markup resize, one walk-in button, named layout to today, chairs and beds counters.
  *  dashboard-0.4   15 Dec 2026 Step 3b: places and descriptions, markups, pin rings, TV view with its own settings and read-only cards.
@@ -18,7 +19,7 @@
  *  dashboard-0.1  14 Dec 2026  First version (Phase 4, Step 1: live view).
  */
 const PREFIX = /\/test\//.test(self.location.pathname) ? 'test-dashboard-' : 'dashboard-';
-const VERSION = PREFIX + '0.4.3';
+const VERSION = PREFIX + '0.4.4';
 const FILES = ['./', 'index.html', 'map.svg', 'manifest.webmanifest', '../logo.png', '../icon-192.png', '../icon-512.png'];
 
 self.addEventListener('install', (e) => {
