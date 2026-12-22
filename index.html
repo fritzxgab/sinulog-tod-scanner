@@ -21,6 +21,11 @@
   TEST COPY: open the same address with ?test at the end (https://fritzxgab.github.io/sinulog-tod-scanner/?test) for
   test mode: amber TEST banner, its own storage on the phone, and the test tracker's address WEB_APP_TEST.
 
+  v1.6  22 Dec 2026  Back on duty (asked by Fritz 22 Dec; needs back end v0.16): scanning someone who timed out, or Back on duty… in
+                     Lookup, asks: they came back (the time away is not counted), the time out was a mistake (no time lost), or they
+                     are leaving now (another phone recorded the return). Any number of returns a day. Each scan now says what the
+                     officer saw (In or Out), so a phone with no signal can't turn a second Time in into a time out. When this
+                     phone's copy is old, Time in offers "Leaving instead?".
   v1.5  22 Dec 2026  Lookup: Timed out filter, and when the person timed out (asked by Fritz; the time needs back end v0.15.1).
                      Manual Time In is refused for someone already timed in or timed out today: the tracker ignored such an
                      entry, but this phone showed the person as back on duty.
@@ -259,7 +264,7 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '1.5';
+const APP_VERSION = '1.6';
 const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);   // test mode: open the address with ?test
 const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
 const PREFIX = TEST ? 'todtest.' : 'tod.';                         // test and real copies never share storage
@@ -357,6 +362,8 @@ const cap = (s) => { s = String(s || '').trim().replace(/\s+/g, ' ');   // "dela
   return s === s.toLowerCase() || s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s\-'.])([a-zñ])/g, (m, p, c) => p + c.toUpperCase()) : s; };
 /** v1.4: the tracker can store Sex from back end v0.15 on; until then the field stays hidden, so nothing typed is lost. */
 const hasSex = () => { const v = String((data && data.version) || '0').split('.').map(Number); return v[0] > 0 || (v[1] || 0) >= 15; };
+/** Back on duty needs back end v0.16. */
+const hasBack = () => { const v = String((data && data.version) || '0').split('.').map(Number); return v[0] > 0 || (v[1] || 0) >= 16; };
 const sexOptions = (sel) => '<option value="">Not given</option>' + ['Male', 'Female'].map(x => `<option${x === sel ? ' selected' : ''}>${x}</option>`).join('');
 const isWalkin = (p) => p && /^Walk-in/.test(p.type || '');
 const isDoctor = (p) => p && (p.category === 'Doctor' || p.type === 'Walk-in Doctor' || p.type === 'Doctor');
@@ -374,27 +381,38 @@ function holderOf(card) {
 /** Today's status for a person: the tracker's copy plus scans on this phone it hasn't counted yet. */
 function statusOf(id, now) {
   const today = ymd(now || Date.now());
-  let tin = null, out = false, outAt = null, last = null;
+  let tin = null, out = false, outAt = null, last = null, from = null, stints = [];
   if (data && data.date === today) {
     const p = (data.people || []).find(x => x.id === id);
-    if (p && p.timeIn) { tin = new Date(p.timeIn).getTime(); last = tin; out = p.state === 'Timed Out'; if (out && p.timeOut) outAt = new Date(p.timeOut).getTime(); }
+    if (p && p.timeIn) { tin = new Date(p.timeIn).getTime(); last = tin; out = p.state === 'Timed Out'; if (out && p.timeOut) outAt = new Date(p.timeOut).getTime();
+      from = p.from ? new Date(p.from).getTime() : tin;
+      stints = (p.stints || [{ tin: p.timeIn, tout: p.timeOut }]).map(x => ({ tin: new Date(x.tin).getTime(), tout: x.tout ? new Date(x.tout).getTime() : null })); }
   }
   hist.filter(h => h.holder === id && ymd(h.time) === today && (!h.sent || new Date(h.time).getTime() > syncedAt()))
     .sort((a, b) => new Date(a.time) - new Date(b.time)).forEach(h => {
       const t = new Date(h.time).getTime();
-      if (h.action === 'In') tin = tin ? Math.min(tin, t) : t;      // never brings back someone timed out (same as the tracker)
-      else if (h.action === 'Out') { if (tin) { out = true; outAt = t; } }
-      else if (!tin) tin = t;
-      else if (!out && t - tin >= MID_MS) { out = true; outAt = t; }
+      // The same rules as the tracker (timeLine_ in Scans.gs)
+      const a = h.action, cur = stints[stints.length - 1];
+      if (!tin) { if (a !== 'Out') { tin = from = t; stints.push({ tin: t, tout: null }); } }
+      else if (!out && a !== 'In' && t < from) { /* older than their return, which the tracker already knows */ }
+      else if (!out) {
+        if (a === 'Out' || (!a && t - from >= MID_MS)) { out = true; outAt = t; cur.tout = t; }
+        else if (a === 'In' && t < tin && stints.length === 1) { tin = from = t; cur.tin = t; }
+      } else if (outAt && t <= outAt) { /* older than the time out: the tracker already counted it */ }
+      else if (a === 'Back' || (a === 'In' && t - (outAt || 0) >= REPEAT_MS)) { tin = from = t; out = false; outAt = null; stints.push({ tin: t, tout: null }); }
+      else if (a === 'Undo Out') { out = false; outAt = null; from = t; cur.tout = null; }
       last = Math.max(last || 0, t);
     });
-  return { tin, out, outAt, last };
+  return { tin, out, outAt, last, from, stints };
 }
 
 // ---------------- Recording ----------------
-function record(scanned, holder, t, action, linkId) {
+/** "8:00 AM to 12:00 PM, 2:00 PM to now" */
+const stintText = (st) => st.stints.map(x => hhmm(x.tin) + ' to ' + (x.tout ? hhmm(x.tout) : 'now')).join(', ');
+function record(scanned, holder, t, action, linkId, note) {
   const s = { scanId: 'S-' + dev.code + '-' + uid(), time: new Date(t).toISOString(), id: scanned, device: devName() };
   if (action) s.action = action;
+  if (note) s.note = note;
   queue.scans.push(s);
   hist.push({ scanId: s.scanId, id: scanned, holder, time: s.time, action: action || '', sent: false, linkId: linkId || '' });
   const cutoff = Date.now() - 3 * 86400000;
@@ -454,23 +472,58 @@ function decide(scanned, holder, t, linkId) {
   const card = cardOf(p);
   const st = statusOf(holder, t);
   const lastMine = hist.filter(h => h.holder === holder).map(h => new Date(h.time).getTime()).sort().pop();
+  if (st.out && hasBack()) { feedback('warn'); backSheet(scanned, holder, t, linkId, true); return; }
   if (lastMine && t - lastMine < REPEAT_MS) {
     const sid = record(scanned, holder, t, '', linkId);
     feedback('repeat'); showResult(card, 'Repeat scan within 5 minutes (counted once)', false, sid); return;
   }
   if (!st.tin) {
-    const sid = record(scanned, holder, t, '', linkId);
-    feedback(card.warnings.length ? 'warn' : 'ok'); showResult(card, 'Time in · ' + hhmm(t), card.warnings.length > 0, sid); return;
+    const sid = record(scanned, holder, t, 'In', linkId);
+    feedback(card.warnings.length ? 'warn' : 'ok'); showResult(card, 'Time in · ' + hhmm(t), card.warnings.length > 0, sid);
+    // v1.6: an old copy may not know they are already on duty, so the officer can say they are leaving
+    if (hasBack() && Date.now() - syncedAt() > 10 * 60000) {
+      $('result').insertAdjacentHTML('beforeend', '<p class="hint" style="margin:10px 0 4px">This phone last heard from the tracker ' + ago(syncedAt()) + '. If they are leaving, not arriving:</p><button class="ghost" id="btn-leave">Leaving instead: record a time out</button>');
+      $('btn-leave').onclick = () => {
+        const i = queue.scans.findIndex(x => x.scanId === sid);
+        if (i === -1) { toast('Already sent as a Time in. Use Lookup > Manual Time Out.'); return; }
+        queue.scans.splice(i, 1); hist = hist.filter(x => x.scanId !== sid);
+        const oid = record(scanned, holder, t, 'Out', linkId, 'Leaving; this phone had no time in for them');
+        showResult(card, 'Time out · ' + hhmm(t) + ' (counts once their time in reaches the tracker)', false, oid);
+      };
+    }
+    return;
   }
   if (st.out) { feedback('warn'); showResult(card, 'Already timed out today' + (st.outAt ? ' at ' + hhmm(st.outAt) : '') + ': scan not recorded', true); return; }
-  if (t - st.tin < MID_MS) {
-    feedback('warn'); showResult(card, 'Scanned ' + Math.round((t - st.tin) / 60000) + ' min after time in (' + hhmm(st.tin) + '): not recorded', true); return;
+  if (t - st.from < MID_MS) {
+    feedback('warn'); showResult(card, 'Scanned ' + Math.round((t - st.from) / 60000) + ' min after ' + (st.from === st.tin && st.stints.length < 2 ? 'time in' : 'coming back on duty') + ' (' + hhmm(st.from) + '): not recorded', true); return;
   }
   feedback('ok');
   openSheet(`<h2>Time out?</h2><p class="big">${esc(card.name)}</p><p class="hint">Timed in at ${hhmm(st.tin)}.</p>
     <div class="actions"><button id="to-yes">Time out now</button><button class="ghost" id="to-no">Cancel (don't record)</button></div>`);
-  $('to-yes').onclick = () => { closeSheet(); const sid = record(scanned, holder, t, '', linkId); showResult(card, 'Time out · ' + hhmm(t), false, sid); };
+  $('to-yes').onclick = () => { closeSheet(); const sid = record(scanned, holder, t, 'Out', linkId); showResult(card, 'Time out · ' + hhmm(t), false, sid); };
   $('to-no').onclick = () => { closeSheet(); showResult(card, 'Time out cancelled: not recorded', true); };
+}
+/** v1.6: someone who already timed out today. scanned = their card was just scanned, so they may also be leaving. */
+function backSheet(scanned, holder, t, linkId, atScan) {
+  const p = byId[holder] || { id: holder, name: nameOf(holder) }, card = cardOf(p), st = statusOf(holder);
+  openSheet(`<h2>Already timed out today</h2><p class="big" style="margin:0">${esc(card.name)}</p>
+    <p class="hint">Timed out${st.outAt ? ' at ' + hhmm(st.outAt) : ''}.${st.stints.length > 1 ? ' On duty today: ' + esc(stintText(st)) + '.' : ''}</p>
+    <div class="actions"><button id="bk-back"><b>Back on duty</b><br><span style="font-size:13px">They left and came back. The time away is not counted.</span></button>
+    <button class="ghost" id="bk-undo"><b>Timed out by mistake</b><br><span style="font-size:13px">They never left. No time is lost.</span></button>
+    ${atScan ? '<button class="ghost" id="bk-out"><b>They are leaving now</b><br><span style="font-size:13px">Another device recorded them as back, and this phone has not heard yet.</span></button>' : ''}
+    <input id="bk-note" maxlength="120" placeholder="Note (optional)" autocomplete="off">
+    <button class="ghost" id="bk-x">Cancel (don't record)</button></div>`);
+  const go = (action, why, line) => () => {
+    const extra = $('bk-note').value.trim(), at = atScan ? t : Date.now();
+    closeSheet();
+    const sid = record(scanned, holder, at, action, linkId, why + (extra ? ' · ' + extra : ''));
+    feedback('ok');
+    if (atScan) showResult(card, line + ' · ' + hhmm(at), false, sid); else { toast(line + ': ' + card.name); openPerson(holder); drawList(); }
+  };
+  $('bk-back').onclick = go('Back', 'Came back', 'Back on duty');
+  $('bk-undo').onclick = go('Undo Out', 'Timed out by mistake', 'Time out undone');
+  if ($('bk-out')) $('bk-out').onclick = go('Out', 'Leaving; this phone had not heard of the return', 'Time out noted (counts once the return reaches the tracker)');
+  $('bk-x').onclick = () => { closeSheet(); if (atScan) showResult(card, 'Not recorded', true); };
 }
 function cardOf(p) {
   const w = (p.warnings || []).slice();
@@ -741,14 +794,14 @@ function openPerson(id) {
     $('pp-x').onclick = closeSheet; return;
   }
   const st = statusOf(id);
-  const status = st.out ? 'Timed out today' + (st.outAt ? ' at ' + hhmm(st.outAt) : '') + (st.tin ? ' (in at ' + hhmm(st.tin) + ')' : '') : st.tin ? 'Timed in since ' + hhmm(st.tin) : 'Not timed in today';
+  const status = st.out ? 'Timed out today' + (st.outAt ? ' at ' + hhmm(st.outAt) : '') + (st.stints.length > 1 ? '. On duty today: ' + stintText(st) : st.tin ? ' (in at ' + hhmm(st.tin) + ')' : '') : st.stints.length > 1 ? 'Back on duty since ' + hhmm(st.tin) + '. On duty today: ' + stintText(st) : st.tin ? 'Timed in since ' + hhmm(st.tin) : 'Not timed in today';
   openSheet(`<div class="big">${esc(p.name)}</div>
     <div class="hint">${esc(p.id)}${p.category ? ' · ' + esc(p.category) : ''}${isWalkin(p) ? ' · Walk-in' : ''}</div>
     <p>${esc(p.clearance || '')}${p.reason ? ' (' + esc(p.reason) + ')' : ''}<br>${hasSex() ? 'Sex: ' + esc(p.sex || 'N/A') + '<br>' : ''}<b>${esc(status)}</b></p>
     <div>${p.minor === 'Yes' ? '<span class="badge minor">Minor</span>' : ''}</div>
     <div id="pp-sens"></div>
     <div class="actions">
-      <button id="pp-in">Manual Time In</button><button id="pp-out">Manual Time Out</button>
+      ${st.out && hasBack() ? '<button id="pp-back">Back on duty…</button>' : '<button id="pp-in">Manual Time In</button><button id="pp-out">Manual Time Out</button>'}
       <button class="ghost" id="pp-show">Show sensitive details</button>
       ${isWalkin(p) ? '<button class="ghost" id="pp-upd">Update details</button>' : ''}
       <button class="ghost" id="pp-x">Close</button></div>`);
@@ -780,8 +833,8 @@ function openPerson(id) {
       record(id, id, Date.now(), action, ''); feedback('ok'); toast('Manual Time ' + action + ' saved for ' + p.name + '.'); openPerson(id);
     });
   };
-  $('pp-in').onclick = () => manual('In');
-  $('pp-out').onclick = () => manual('Out');
+  if ($('pp-back')) $('pp-back').onclick = () => backSheet(id, id, 0, '', false);
+  if ($('pp-in')) { $('pp-in').onclick = () => manual('In'); $('pp-out').onclick = () => manual('Out'); }
   if ($('pp-upd')) $('pp-upd').onclick = () => updateForm(id);
 }
 
@@ -965,6 +1018,7 @@ function guide() {
   openSheet(`<h2>How the scanner works</h2>
     <p><b>Scan</b>: tap Start scanning and point at the QR code. First scan of the day = Time In. A scan 30 minutes or more later asks before Time Out.
     Scans 5 to 30 minutes after Time In are not recorded.</p>
+    <p><b>Back on duty</b>: scan someone who already timed out (or use Lookup) and choose: they came back, the time out was a mistake, or they are leaving now. They can return any number of times a day.</p>
     <p><b>Spare IDs</b>: scanning one asks who is using it (a volunteer, a doctor or a new walk-in). New walk-ins need a mobile number and both consent ticks.</p>
     <p><b>Lookup</b>: find anyone, see their details, record a manual Time In or Time Out, and update a walk-in's details.</p>
     <p><b>No signal?</b> Keep scanning. Everything is saved on this phone and sent when there is signal. Open the app with signal the day before duty.</p>
