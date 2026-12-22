@@ -6,6 +6,7 @@
  * WHEN YOU CHANGE ANY SCANNER FILE: raise the number in VERSION below (for example to 1.3), then upload. Phones show
  * "A new version of the scanner is ready" the next time they open the app with signal.
  *
+ *  scanner-1.4  22 Dec 2026  Sex field (optional) in walk-in sign-up, Update details and Lookup.
  *  scanner-1.3.3 15 Dec 2026 Scans and sign-ups sent together at most every 20 seconds.
  *  scanner-1.3.2 14 Dec 2026 Everything in English (own pop-ups, sign-in button).
  *  scanner-1.3.1 14 Dec 2026 Timed in list shows people not on the phone's roster yet.
@@ -15,7 +16,7 @@
  *  scanner-1.0  13 Dec 2026  First version.
  */
 const PREFIX = /\/test\//.test(self.location.pathname) ? 'test-scanner-' : 'scanner-';   // the test folder keeps its own copy
-const VERSION = PREFIX + '1.3.3';
+const VERSION = PREFIX + '1.4';
 const FILES = ['./', 'index.html', 'privacy.html', 'jsQR.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'logo.png'];
 
 self.addEventListener('install', (e) => {

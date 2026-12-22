@@ -21,6 +21,8 @@
   TEST COPY: open the same address with ?test at the end (https://fritzxgab.github.io/sinulog-tod-scanner/?test) for
   test mode: amber TEST banner, its own storage on the phone, and the test tracker's address WEB_APP_TEST.
 
+  v1.4  22 Dec 2026  Sex (Male / Female), optional (decided by Fritz): walk-in sign-up, Update details and Lookup's details card
+                     (N/A when unknown). Shown only once the tracker is on back end v0.15, which can store it.
   v1.3.3 15 Dec 2026 Batch submissions (decided by Fritz): scans, walk-ins, Spare ID links and updates are sent together at
                      most every 20 seconds (was 2.5 seconds after each scan), to save the tracker's run time. Each scan keeps
                      the time it was made, so the tracker records the real time in and out. Sync now still sends at once.
@@ -254,7 +256,7 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '1.3.3';
+const APP_VERSION = '1.4';
 const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);   // test mode: open the address with ?test
 const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
 const PREFIX = TEST ? 'todtest.' : 'tod.';                         // test and real copies never share storage
@@ -343,13 +345,16 @@ function walkinToPerson(id, f, consentYear, isPending) {
   const doc = f['Type'] === 'Doctor';
   const name = cap(f['Family Name']) + ', ' + cap(f['First Name']) + (f['Suffix'] ? ' ' + f['Suffix'] : '') + (f['Middle Initial'] ? ' ' + f['Middle Initial'] : '');
   return { id, name, category: doc ? 'Doctor' : f['Category'], type: doc ? 'Walk-in Doctor' : 'Walk-in Volunteer',
-    clearance: doc ? 'Cleared (Doctor)' : 'Cleared (Walk-in)', minor: /^(yes|true)$/i.test(String(f['Under 18'])) ? 'Yes' : 'No',
+    clearance: doc ? 'Cleared (Doctor)' : 'Cleared (Walk-in)', minor: /^(yes|true)$/i.test(String(f['Under 18'])) ? 'Yes' : 'No', sex: f['Sex'] || '',
     mobile: f['Mobile'] || '', allergies: f['Allergies'] || '', conditions: f['Chronic Conditions'] || '', disabilities: f['Physical Disabilities'] || '',
     medication: f['Medication'] || '', emergencyName: f['Emergency Name'] || '', emergencyRelationship: f['Emergency Relationship'] || '',
     emergencyPhone: f['Emergency Phone'] || '', walkin: Object.assign({}, f, { 'Consent Year': consentYear || f['Consent Year'] || '' }), pending: !!isPending };
 }
 const cap = (s) => { s = String(s || '').trim().replace(/\s+/g, ' ');   // "dela cruz" / "DELA CRUZ" -> "Dela Cruz" (mixed case kept)
   return s === s.toLowerCase() || s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s\-'.])([a-zñ])/g, (m, p, c) => p + c.toUpperCase()) : s; };
+/** v1.4: the tracker can store Sex from back end v0.15 on; until then the field stays hidden, so nothing typed is lost. */
+const hasSex = () => { const v = String((data && data.version) || '0').split('.').map(Number); return v[0] > 0 || (v[1] || 0) >= 15; };
+const sexOptions = (sel) => '<option value="">Not given</option>' + ['Male', 'Female'].map(x => `<option${x === sel ? ' selected' : ''}>${x}</option>`).join('');
 const isWalkin = (p) => p && /^Walk-in/.test(p.type || '');
 const isDoctor = (p) => p && (p.category === 'Doctor' || p.type === 'Walk-in Doctor' || p.type === 'Doctor');
 const nameOf = (id) => (byId[id] && byId[id].name) || (/^@TEST-(\d+)$/.test(id) ? 'TEST volunteer ' + (+id.match(/(\d+)$/)[1]) : id);
@@ -604,6 +609,7 @@ function walkinForm(doctor, done) {
     ${doctor ? '' : '<label>Category *</label><select id="w-cat"><option value="">Choose…</option>' + catOptions('') + '</select>'}
     <label>Mobile number *</label><input id="w-mob" inputmode="tel" placeholder="09XXXXXXXXX">
     <label class="check"><input type="checkbox" id="w-u18"> Under 18</label>
+    ${hasSex() ? '<label>Sex (optional)</label><select id="w-sex">' + sexOptions('') + '</select>' : ''}
     <label>Allergies (optional)</label><input id="w-all">
     <label>Conditions or limitations (optional)</label><input id="w-cond">
     <label>Emergency contact name (optional)</label><input id="w-en">
@@ -634,6 +640,7 @@ function walkinForm(doctor, done) {
     const fields = { 'Family Name': fam, 'First Name': first, 'Type': doctor ? 'Doctor' : 'Volunteer', 'Category': cat, 'Mobile': mob,
       'Under 18': $('w-u18').checked ? 'Yes' : 'No', 'Allergies': $('w-all').value.trim(), 'Chronic Conditions': $('w-cond').value.trim(),
       'Emergency Name': $('w-en').value.trim(), 'Emergency Phone': normMobile($('w-ep').value) || $('w-ep').value.trim() };
+    if ($('w-sex') && $('w-sex').value) fields['Sex'] = $('w-sex').value;
     queue.walkins.push({ id, fields, consent: consentObj(), at: new Date().toISOString() });
     saveQueue(); rebuild();
     done(id);
@@ -651,7 +658,7 @@ function consentAgain(p, done) {
   };
 }
 const FULL_FIELDS = [['Family Name', 'text'], ['First Name', 'text'], ['Middle Initial', 'text'], ['Suffix', 'text'], ['Nickname', 'text'],
-  ['Type', 'type'], ['Category', 'cat'], ['Mobile', 'tel'], ['Date of Birth', 'date'], ['Under 18', 'yesno'], ['Professional Title', 'text'],
+  ['Type', 'type'], ['Category', 'cat'], ['Mobile', 'tel'], ['Date of Birth', 'date'], ['Under 18', 'yesno'], ['Sex', 'sex'], ['Professional Title', 'text'],
   ['Occupation', 'text'], ['Program', 'text'], ['School', 'text'], ['Address', 'address'], ['City', 'text'], ['Barangay', 'barangay'],
   ['Emergency Name', 'text'], ['Emergency Relationship', 'text'], ['Emergency Phone', 'tel'], ['Chronic Conditions', 'text'],
   ['Physical Disabilities', 'text'], ['Allergies', 'text'], ['Medication', 'text'], ['Notes', 'text']];
@@ -662,6 +669,7 @@ function updateForm(id) {
     if (kind === 'type') return `<label>Type</label><select data-h="${h}"><option${v === 'Volunteer' ? ' selected' : ''}>Volunteer</option><option${v === 'Doctor' ? ' selected' : ''}>Doctor</option></select>`;
     if (kind === 'cat') return `<label>Category (volunteers)</label><select data-h="${h}"><option value=""></option>${catOptions(v)}</select>`;
     if (kind === 'yesno') return `<label>Under 18</label><select data-h="${h}"><option${v !== 'Yes' ? ' selected' : ''}>No</option><option${v === 'Yes' ? ' selected' : ''}>Yes</option></select>`;
+    if (kind === 'sex') return hasSex() ? `<label>Sex (optional)</label><select data-h="${h}">${sexOptions(v)}</select>` : '';
     if (kind === 'address' || kind === 'barangay') return `<label>${h}</label><input data-h="${h}" placeholder="${f['Address on File'] === 'Yes' ? 'On file (hidden on phones): type to replace' : 'Not on file'}">`;
     return `<label>${h}</label><input data-h="${h}" type="text" ${kind === 'date' ? 'placeholder="YYYY-MM-DD"' : ''} ${kind === 'tel' ? 'inputmode="tel"' : ''} value="${esc(v)}">`;
   };
@@ -732,7 +740,7 @@ function openPerson(id) {
   const status = st.out ? 'Timed out today' : st.tin ? 'Timed in since ' + hhmm(st.tin) : 'Not timed in today';
   openSheet(`<div class="big">${esc(p.name)}</div>
     <div class="hint">${esc(p.id)}${p.category ? ' · ' + esc(p.category) : ''}${isWalkin(p) ? ' · Walk-in' : ''}</div>
-    <p>${esc(p.clearance || '')}${p.reason ? ' (' + esc(p.reason) + ')' : ''}<br><b>${esc(status)}</b></p>
+    <p>${esc(p.clearance || '')}${p.reason ? ' (' + esc(p.reason) + ')' : ''}<br>${hasSex() ? 'Sex: ' + esc(p.sex || 'N/A') + '<br>' : ''}<b>${esc(status)}</b></p>
     <div>${p.minor === 'Yes' ? '<span class="badge minor">Minor</span>' : ''}</div>
     <div id="pp-sens"></div>
     <div class="actions">
