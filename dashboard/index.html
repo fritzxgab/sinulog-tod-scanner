@@ -18,6 +18,7 @@
   web app address and the new Google Client ID), then upload this file again. The address is the scanner's address plus
   dashboard/ (https://fritzxgab.github.io/sinulog-tod-scanner/dashboard/). TEST COPY: add ?test to the address.
 
+  v0.7.1 22 Dec 2026 Cancel on "This lineup breaks a rule" (approved by Fritz): nothing is sent and nobody moves.
   v0.7  22 Dec 2026  Back on duty (asked by Fritz 22 Dec; needs back end v0.16): someone who timed out can return any number of times.
                      Scanning them, or Back on duty… on their card, asks: they came back (the time away is not counted), or the time
                      out was a mistake (no time lost). Time in and deploy… on the card of someone not timed in yet, for when a phone
@@ -523,7 +524,7 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '0.7';
+const APP_VERSION = '0.7.1';
 const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);
 const TV = /[?&]tv\b/.test(location.search);
 const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
@@ -2213,7 +2214,7 @@ function showResult(label, r) {
     <div class="actions"><button class="dark" id="rs-ok">OK</button></div>`), $('rs-ok').onclick = closeSheet;
   else toast((r && r.message) || label + ': done.');
 }
-/** A refusal. A lineup the tracker refuses offers only Overridden Deployment or Set as Standby Team (decided by Fritz);
+/** A refusal. A lineup the tracker refuses offers Overridden Deployment, Set as Standby Team or Cancel (decided by Fritz);
  *  anything else just says why. */
 function refusedSheet(label, msg, lineup) {
   msg = String(msg || '').replace(/,? or use Deploy anyway\.?/i, '.').replace(/\s*Use Swap anyway to send them now\.?/i, '');
@@ -2225,9 +2226,10 @@ function refusedSheet(label, msg, lineup) {
   openSheet(`<h2>This lineup breaks a rule</h2><p><b>${esc(label)}</b></p><div class="alert">${esc(msg)}</div>
     <p class="muted" style="font-size:13px"><b>Overridden Deployment</b> sends them anyway, logged as an override.
     <b>Set as Standby Team</b> keeps them together at Base as a Standby Team for ${esc((places()[lineup.to] || {}).name || lineup.to)}; it can't be swapped in until it meets the rules.</p>
-    <div class="actions"><button class="amber" id="rf-any">Overridden Deployment</button><button class="dark" id="rf-team">Set as Standby Team</button></div>`, true);
+    <div class="actions"><button id="rf-x">Cancel</button><button class="amber" id="rf-any">Overridden Deployment</button><button class="dark" id="rf-team">Set as Standby Team</button></div>`, true);
   $('rf-any').onclick = () => { closeSheet(); queueOp(lineup.action, Object.assign({}, lineup.data, { anyway: true }), label + ' (override)'); nextRefusal(); };
   $('rf-team').onclick = () => setAsTeam(lineup, label);
+  $('rf-x').onclick = () => { closeSheet(); toast('Cancelled: nobody was deployed.'); nextRefusal(); };
 }
 let refusals = [];
 function nextRefusal() { const r = refusals.shift(); if (r) refusedSheet(r[0], r[1], r[2]); }
