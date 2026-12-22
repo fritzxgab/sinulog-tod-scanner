@@ -18,6 +18,10 @@
   web app address and the new Google Client ID), then upload this file again. The address is the scanner's address plus
   dashboard/ (https://fritzxgab.github.io/sinulog-tod-scanner/dashboard/). TEST COPY: add ?test to the address.
 
+  v0.6  22 Dec 2026  Volunteers list (asked by Fritz 22 Dec): a Volunteers button in the top bar opens a full-width, scrollable
+                     list of everyone with an ID, with the phone Lookup's filters (plus Timed out), a count on each, sorting and
+                     search. Green = timed in, grey = not on duty, amber tag = Not cleared or Minor. No health details in the
+                     list; click a person for their card. Not on the TV. The Time out column shows once the tracker sends it.
   v0.5.1 22 Dec 2026 The Sex field stays hidden until the tracker is on back end v0.15, which can store it (as on the phones).
   v0.5  22 Dec 2026  Phase 4, Step 3c (decided by Fritz 15 and 22 Dec; needs back end v0.15):
                      Base roles on Base's card: Incident Commander, Logistics, Communications, Runners, and any role added with
@@ -149,6 +153,10 @@
   header #job { max-width:200px; }
   @media (max-width:1400px) { header #job { display:none; } header h1 { display:none; } }
   #hq { width:220px !important; }
+  /* v0.6: room for the Volunteers button on small laptops */
+  @media (max-width:1500px) { header { gap:7px; padding:0 10px; } header button { padding:6px 9px; } #hq { width:170px !important; } header .pill { padding:4px 8px; }
+    header #waiting { flex-shrink:20; min-width:120px; overflow:hidden; text-overflow:ellipsis; } }
+  @media (max-width:1330px) { header .day { display:none; } #hq { width:150px !important; } }
   header .grow { flex:1; }
   .pill { padding:4px 10px; border-radius:14px; font-size:12px; white-space:nowrap; }
   .pill.ok { background:#e7f6ee; color:#14532d; } .pill.off { background:#fde2e2; color:#7f1d1d; } .pill.warn { background:var(--amber); color:var(--amberText); }
@@ -309,6 +317,26 @@
   body.editing .zoom, body.editing #recenter { top:calc(var(--ebh, 50px) + 12px); }
   body.mktool #map { cursor:crosshair; }
   textarea { font:inherit; width:100%; padding:8px 10px; border:1px solid #94a3b8; border-radius:7px; min-height:80px; }
+  /* Volunteers list (v0.6): green = timed in, grey = not on duty, amber tag = needs attention */
+  .main { position:relative; }
+  #vols { position:absolute; inset:0; z-index:9; background:#fff; display:flex; flex-direction:column; padding:12px 16px 0; }
+  #vols .vtop { display:flex; gap:10px; align-items:center; margin-bottom:8px; }
+  #vols .vtop h2 { margin:0; font-size:18px; } #vols .vtop input { width:320px; max-width:40vw; }
+  #vols .vwrap { flex:1; overflow:auto; margin:0 -16px; padding:0 16px; border-top:1px solid var(--line); }
+  #vols table { width:100%; border-collapse:separate; border-spacing:0; font-size:13.5px; }
+  #vols th { position:sticky; top:0; z-index:1; background:var(--band); text-align:left; padding:0; border-bottom:1px solid var(--line2); }
+  #vols th button { border:0; background:none; width:100%; text-align:left; font-weight:600; padding:8px 10px; white-space:nowrap; border-radius:0; }
+  #vols td { padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  #vols td.t { white-space:nowrap; font-variant-numeric:tabular-nums; }
+  #vols tbody tr { cursor:pointer; background:#f6f7f9; color:#475569; }
+  #vols tbody tr td:first-child { border-left:4px solid #94a3b8; }
+  #vols tbody tr.in { background:#f0faf4; color:#1e293b; }
+  #vols tbody tr.in td:first-child { border-left-color:var(--active); }
+  #vols tbody tr:hover { background:#e2e8f0; }
+  .vst { display:inline-block; padding:2px 9px; border-radius:12px; font-size:12px; white-space:nowrap; background:#e2e8f0; color:#334155; }
+  .vst.in { background:#d3f0df; color:#14532d; font-weight:600; }
+  #vols .tag { font-size:11px; font-weight:600; } #vols .tag.warn, #vols .tag.minor { background:#ffdf9e; }
+  #btn-vols.on { background:var(--slate); color:#fff; border-color:var(--slate); }
   .plist .row { cursor:default; } .plist .row .btns { margin:0; }
   body.tv .tvhide { display:none !important; }
   body:not(.tv) .tvonly { display:none !important; }
@@ -380,6 +408,7 @@
   <span class="pill" id="net"></span>
   <span class="pill warn hidden tvhide" id="waiting" style="cursor:pointer" title="Click to send everything waiting now"></span>
   <span class="pill dim tvhide" id="job"></span>
+  <button class="tvhide" id="btn-vols" data-tip="Everyone with an ID: filter, sort and search">Volunteers</button>
   <button class="tvhide" id="btn-tv">Open TV view</button>
   <button class="tvhide" id="btn-edit" title="Place and move pins on the map">Edit Mode</button>
   <button class="tvhide" id="btn-bell" data-tip="Notifications" aria-label="Notifications" style="position:relative">🔔<span id="bell-n" class="hidden"></span></button>
@@ -409,6 +438,13 @@
 </div>
 
 <div class="main hidden" id="app">
+  <div id="vols" class="hidden tvhide">
+    <div class="vtop"><h2>Volunteers</h2><input id="v-q" placeholder="Name, ID, nickname or mobile" autocomplete="off" aria-label="Search volunteers">
+      <span class="muted" id="v-count"></span><span style="flex:1"></span>
+      <span class="muted" style="font-size:12px">Green = timed in · Grey = not on duty · Amber = needs attention</span><button id="v-x">Back to the map</button></div>
+    <div id="v-chips"></div>
+    <div class="vwrap"><table><thead id="v-head"></thead><tbody id="v-body"></tbody></table></div>
+  </div>
   <div class="col left">
     <h3>Time in / out</h3>
     <input id="tio" placeholder="Scan a card, or type an ID or name" autocomplete="off">
@@ -481,7 +517,7 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '0.5.1';
+const APP_VERSION = '0.6';
 const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);
 const TV = /[?&]tv\b/.test(location.search);
 const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
@@ -609,7 +645,7 @@ function peopleNow() {
   queue.scans.forEach(s => {
     const who = s.holder || s.id;
     const p = find(who);
-    if (s.action === 'Out') set(who, { state: 'Timed Out' });
+    if (s.action === 'Out') set(who, { state: 'Timed Out', timeOut: s.time });
     else if (!p) {
       list.push({ id: who, name: person(who).name, state: BASE_STATE, place: 'BASE', role: '', team: '', timeIn: s.time, pending: true });
       if (who === (data && data.mainIc)) icIn = s;
@@ -3117,6 +3153,82 @@ if (!TV) {
   document.addEventListener('keydown', (e) => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('hq').focus(); } });
 }
 
+// ---------------- Volunteers list (v0.6): the phone Lookup's list and filters, full width on the laptop ----------------
+// Everyone with an ID, plus anyone timed in today who isn't on the roster yet. Never health details, never on the TV.
+const V_FILTERS = [['all', 'All'], ['in', 'Timed in'], ['notin', 'Not timed in'], ['out', 'Timed out'], ['notcleared', 'Not cleared'],
+  ['minor', 'Minor'], ['walkin', 'Walk-ins'], ['doctor', 'Doctors'], ['spare', 'Spare IDs']];
+const V_STATUS = { in: 'Timed in', notin: 'Not timed in', out: 'Timed out' };
+let vols = { open: false, filter: 'all', sort: 'name', desc: false };
+const notCleared = (p) => !!p.clearance && !/^Cleared/.test(p.clearance);
+/** The tracker sends each person's time out from a later back end version; until then the column is hidden. */
+const hasOut = () => ((data && data.people) || []).some(p => 'timeOut' in p);
+function volRows() {
+  const now = {}; peopleNow().forEach(q => { now[q.id] = q; });
+  const teams = {}; teamsNow().forEach(t => { teams[t.id] = t; });
+  const pl = places();
+  return Object.values(byId).concat(Object.values(now).filter(q => !byId[q.id]).map(q => person(q.id))).map(p => {
+    const spare = /^Spare/.test(p.type || ''), q = spare ? null : now[p.id];
+    if (spare) {
+      const h = holderOf(p.id), hq = h && now[h], on = !!hq && hq.state !== 'Timed Out';
+      return { id: p.id, p, spare, holder: h, name: 'Spare ID', category: '', st: on ? 'in' : 'notin', place: '', role: '', timeIn: '', timeOut: '',
+        status: cardLost(p.id) ? 'Lost' : h ? 'Linked: ' + person(h).name : 'Not linked' };
+    }
+    const st = !q ? 'notin' : q.state === 'Timed Out' ? 'out' : 'in';
+    return { id: p.id, p, name: p.name || p.id, category: p.category || '', st, status: V_STATUS[st],
+      timeIn: (q && q.timeIn) || '', timeOut: (st === 'out' && q.timeOut) || '', pending: !!(p.pending || (q && q.pending)),
+      place: st !== 'in' ? '' : q.state === 'On Standby' ? (teams[q.team] || {}).label || 'Standby' : q.state === BASE_STATE ? 'Base (deployable)' : (pl[q.place] || {}).name || q.place || '',
+      role: st === 'in' && q.state !== BASE_STATE ? q.role || '' : '' };
+  });
+}
+function volPasses(x, f) {
+  if (f === 'spare') return !!x.spare;
+  if (x.spare) return false;
+  return f === 'all' || (f === 'notcleared' ? notCleared(x.p) : f === 'minor' ? x.p.minor === 'Yes' : f === 'walkin' ? isWalkin(x.p) : f === 'doctor' ? isDoctor(x.p) : x.st === f);
+}
+function renderVols() {
+  $('btn-vols').classList.toggle('on', vols.open);
+  $('vols').classList.toggle('hidden', !vols.open);
+  if (!vols.open || !data) return;
+  const all = volRows();
+  $('v-chips').innerHTML = V_FILTERS.map(([k, l]) => `<button class="chip${vols.filter === k ? ' on' : ''}" data-f="${k}" aria-pressed="${vols.filter === k}">${l} ${all.filter(x => volPasses(x, k)).length}</button>`).join('');
+  $('v-chips').querySelectorAll('[data-f]').forEach(b => b.onclick = () => { vols.filter = b.dataset.f; renderVols(); document.querySelector('#vols .vwrap').scrollTop = 0; });
+  const cols = [['name', 'Name'], ['id', 'ID'], ['category', 'Category'], ['status', 'Status'], ['timeIn', 'Time in']]
+    .concat(hasOut() ? [['timeOut', 'Time out']] : [], [['place', 'Place'], ['role', 'Role']]);
+  $('v-head').innerHTML = '<tr>' + cols.map(([k, l]) => `<th aria-sort="${vols.sort !== k ? 'none' : vols.desc ? 'descending' : 'ascending'}"><button data-s="${k}">${l}${vols.sort === k ? (vols.desc ? ' ▼' : ' ▲') : ''}</button></th>`).join('') + '</tr>';
+  $('v-head').querySelectorAll('[data-s]').forEach(b => b.onclick = () => { vols.desc = vols.sort === b.dataset.s && !vols.desc; vols.sort = b.dataset.s; renderVols(); });
+  const q = $('v-q').value.trim().toLowerCase(), k = vols.sort;
+  const byName = (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id, undefined, { numeric: true });
+  const list = all.filter(x => volPasses(x, vols.filter))
+    .filter(x => !q || (x.name + ' ' + x.id + ' ' + (x.p.nickname || '') + ' ' + (x.p.mobile || '') + (x.spare ? ' ' + x.status : '')).toLowerCase().includes(q))
+    .sort((a, b) => {
+      const A = String(a[k] || ''), B = String(b[k] || '');
+      if (!A !== !B) return A ? -1 : 1;                    // blanks stay at the bottom either way
+      return (vols.desc ? -1 : 1) * A.localeCompare(B, undefined, { numeric: true }) || byName(a, b);
+    });
+  $('v-count').textContent = list.length + ' shown';
+  const cell = { name: x => esc(x.name) + (isDoctor(x.p) ? '<span class="tag doc">Doctor</span>' : '') + (isWalkin(x.p) ? '<span class="tag walkin">Walk-in</span>' : '') +
+      (notCleared(x.p) ? '<span class="tag warn">Not cleared</span>' : '') + (x.p.minor === 'Yes' ? '<span class="tag minor">Minor</span>' : '') + (x.pending ? '<span class="pend">waiting</span>' : ''),
+    status: x => `<span class="vst ${x.st}">${esc(x.status)}</span>`, timeIn: x => x.timeIn ? hhmm(x.timeIn) : '', timeOut: x => x.timeOut ? hhmm(x.timeOut) : '' };
+  $('v-body').innerHTML = list.map(x => `<tr class="${x.st}" data-v="${esc(x.id)}">` + cols.map(([c]) =>
+    `<td${/^time|^id$/.test(c) ? ' class="t"' : ''}>${cell[c] ? cell[c](x) : esc(x[c])}</td>`).join('') + '</tr>').join('')
+    || `<tr><td colspan="${cols.length}">${q ? 'No match in this filter.' : 'Nobody in this filter.'}</td></tr>`;
+  $('v-body').querySelectorAll('[data-v]').forEach(r => r.onclick = () => {
+    const x = list.find(y => y.id === r.dataset.v);
+    if (!x.spare) personCard(x.id); else if (x.holder) personCard(x.holder); else cardsSheet();
+  });
+}
+function showVols(open) {
+  if (open && !data) return;
+  if (open && edit) { toast('Finish Edit Mode first (Save and lock, or leave it).'); return; }
+  vols.open = open; renderVols();
+  if (open) $('v-q').focus();
+}
+if (!TV) {
+  $('btn-vols').onclick = () => showVols(!vols.open);
+  $('v-x').onclick = () => showVols(false);
+  $('v-q').oninput = renderVols;
+}
+
 // ---- Drag a name onto a pin to deploy them there
 document.addEventListener('dragstart', (e) => {
   const r = e.target.closest ? e.target.closest('[data-id][draggable]') : null;
@@ -3284,7 +3396,7 @@ function render() {
   rebuild();
   renderHeader();
   if (!data) return;
-  if (!TV) { renderCounts(); renderSpareCount(); renderSpareLeft(); renderBell(); renderDayCheck(); }
+  if (!TV) { renderCounts(); renderSpareCount(); renderSpareLeft(); renderBell(); renderDayCheck(); renderVols(); }
   if (!TV) setTimeout(() => document.querySelectorAll('.row[data-id]').forEach(e => e.setAttribute('draggable', 'true')), 0);   // v0.4.3: drag names onto pins
   renderAlerts();
   renderPlaces();
@@ -3402,7 +3514,7 @@ $('btn-tv').onclick = () => {
 function wipe(reason) {
   ['auth', 'session', 'data', 'queue', 'links', 'problems', 'draft', 'notes', 'noteHist'].forEach(store.del);
   notes = { day: '', items: [] }; noteHist = [];
-  edit = null; cards = [];
+  edit = null; cards = []; vols.open = false; $('v-q').value = ''; $('v-body').innerHTML = '';
   auth = null; session = null; data = null; queue = { views: [] }; fixQueue(); links = []; problems = []; byId = {};
   closeSheet();
   showGate(reason === 'removed' ? 'Access removed' : reason === 'ended' ? 'Tour of Duty is over' : 'Erased',
@@ -3426,6 +3538,9 @@ function guide() {
     then waits there until you press <b>OK, got it</b>; <b>History</b> keeps every one. <b>Spare IDs left</b> shows the walk-in cards still in hand;
     cards are handed out in order, lowest free number first. <b>Spare ID cards…</b> (Menu, or <b>Cards…</b> beside the count) lists the cards not returned
     with the holder's name and mobile; press <b>Card returned</b> when one comes back, <b>Mark as lost</b> if it won't, and <b>Found it</b> if it turns up. Spare IDs are never timed out by themselves. Hover any button or pin for a moment to see what it does.</p>
+    <p><b>Volunteers</b> (top bar): the full list of everyone with an ID. Filter by Timed in, Not timed in, Timed out, Not cleared, Minor, Walk-ins,
+    Doctors or Spare IDs, click a heading to sort, or type to search. Green rows are timed in, grey rows are not on duty, and an amber tag needs attention.
+    Click a person to open their card. <b>Back to the map</b> or Esc closes the list.</p>
     <p><b>Map</b>: drag to move, scroll or pinch to zoom. <b>Recenter</b> brings back the Basilica view. Pin colours: green Active, blue Occupied,
     red Inactive; purple pins are positions (their ring shows the status); the black pin is Base. The white badge is the head count for the
     filter you picked; the teal cross means a doctor is there; a dashed outline means Active with no one yet; ▲ on top, ▼ under or inside.</p>
@@ -3518,6 +3633,7 @@ document.addEventListener('keydown', (e) => {
   if (TV || e.key !== '@' || !$('modal').classList.contains('hidden')) return;
   const a = document.activeElement;
   if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return;
+  showVols(false);   // a scanned card shows its result in the Time in / out box
   $('tio').value = ''; $('tio').focus();
 });
 $('m-signout').onclick = () => ask('Sign out?', 'The last copy stays on this laptop until you sign in again.', 'Sign out', () => { auth = null; session = null; store.del('auth'); store.del('session'); try { google.accounts.id.disableAutoSelect(); } catch (e) { /* not loaded */ } lastError = 'Signed out. Sign in to keep the dashboard up to date.'; render(); });
@@ -3530,11 +3646,12 @@ window.addEventListener('offline', render);
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || sheetLocked) return;
   if (!$('modal').classList.contains('hidden')) closeSheet();
+  else if (vols.open) showVols(false);
   else if (edit && edit.armed) { edit.armed = ''; renderEditUi(); }
   else if (edit && edit.sel && edit.sel.length) { edit.sel = []; drawPins(); renderEditUi(); }
   else if (legendFocus) setLegend(legendFocus);
 });
-$('btn-edit').onclick = () => edit ? leaveEdit() : enterEdit();
+$('btn-edit').onclick = () => { if (vols.open) showVols(false); if (edit) leaveEdit(); else enterEdit(); };
 $('btn-closeall').onclick = closeAllCards;
 document.querySelectorAll('.legend [data-lg]').forEach(x => x.onclick = () => setLegend(x.dataset.lg));
 $('z-lbl').onclick = () => { ui.labels = ui.labels === false; saveUi(); render(); };
