@@ -18,6 +18,13 @@
   web app address and the new Google Client ID), then upload this file again. The address is the scanner's address plus
   dashboard/ (https://fritzxgab.github.io/sinulog-tod-scanner/dashboard/). TEST COPY: add ?test to the address.
 
+  v0.5  22 Dec 2026  Phase 4, Step 3c (decided by Fritz 15 and 22 Dec; needs back end v0.15):
+                     Base roles on Base's card: Incident Commander, Logistics, Communications, Runners, and any role added with
+                     Manage roles… One person can hold only one Base role: people who have one are not offered for another.
+                     Holders count as "At Base · assigned", not deployable. Moving, removing or timing out a holder asks first.
+                     Runners have On standby at Base / On a run, with the purpose and the time they left. The main Incident
+                     Commander (Settings) fills the role on time in. The TV's Base card shows the names and roles.
+                     Sex (Male / Female), optional: walk-in sign-up, Update details and the person card (N/A when unknown).
   v0.4.4 22 Dec 2026 Step 3b round 3, part 2 (decided by Fritz 16 Dec; needs back end v0.14):
                      Notifications are kept in the tracker (Notifications tab), and History shows every laptop's.
                      Spare ID cards (Menu, or Cards… beside the count): cards not returned with who has them and their mobile,
@@ -473,7 +480,7 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '0.4.4';
+const APP_VERSION = '0.5';
 const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);
 const TV = /[?&]tv\b/.test(location.search);
 const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
@@ -566,7 +573,7 @@ function walkinToPerson(id, f, consentYear, isPending) {
   const doc = f['Type'] === 'Doctor';
   const name = cap(f['Family Name']) + ', ' + cap(f['First Name']) + (f['Suffix'] ? ' ' + f['Suffix'] : '') + (f['Middle Initial'] ? ' ' + f['Middle Initial'] : '');
   return { id, name, category: doc ? 'Doctor' : f['Category'], type: doc ? 'Walk-in Doctor' : 'Walk-in Volunteer',
-    clearance: doc ? 'Cleared (Doctor)' : 'Cleared (Walk-in)', minor: /^(yes|true)$/i.test(String(f['Under 18'])) ? 'Yes' : 'No',
+    clearance: doc ? 'Cleared (Doctor)' : 'Cleared (Walk-in)', minor: /^(yes|true)$/i.test(String(f['Under 18'])) ? 'Yes' : 'No', sex: f['Sex'] || '',
     mobile: f['Mobile'] || '', allergies: f['Allergies'] || '', conditions: f['Chronic Conditions'] || '', disabilities: f['Physical Disabilities'] || '',
     medication: f['Medication'] || '', emergencyName: f['Emergency Name'] || '', emergencyRelationship: f['Emergency Relationship'] || '',
     emergencyPhone: f['Emergency Phone'] || '', walkin: Object.assign({}, f, { 'Consent Year': consentYear || f['Consent Year'] || '' }), pending: !!isPending };
@@ -594,17 +601,29 @@ function peopleNow() {
   const list = ((data && data.people) || []).map(p => Object.assign({}, p));
   const find = (id) => list.find(p => p.id === id);
   const set = (id, f) => { const p = find(id); if (p) Object.assign(p, f, { pending: true }); };
+  const atBase = { state: BASE_STATE, place: 'BASE', role: '', team: '', teamRole: '' };
+  let icIn = null;
   queue.scans.forEach(s => {
     const who = s.holder || s.id;
     const p = find(who);
     if (s.action === 'Out') set(who, { state: 'Timed Out' });
-    else if (!p) list.push({ id: who, name: person(who).name, state: BASE_STATE, place: 'BASE', role: '', team: '', timeIn: s.time, pending: true });
+    else if (!p) {
+      list.push({ id: who, name: person(who).name, state: BASE_STATE, place: 'BASE', role: '', team: '', timeIn: s.time, pending: true });
+      if (who === (data && data.mainIc)) icIn = s;
+    }
   });
   queue.ops.forEach(o => {
     const d = o.data;
     if (o.action === 'deploy') {
       const occ = statusOf(String(d.to)) === 'Occupied';
       (d.ids || [d.id]).forEach((id, i) => set(id, { state: 'Deployed', place: d.to, team: '', role: occ ? 'Support' : (d.roles && d.roles[i]) || d.role || 'Member' }));
+    } else if (o.action === 'assignBase') {            // v0.5: Base roles
+      const role = baseRoles().find(r => r.code === d.role);
+      if (!role) return;
+      const single = role.kind === 'One Person' || d.lead;
+      if (single) list.filter(p => d.ids.indexOf(p.id) === -1 && heldBy(p) && heldBy(p).name === role.name && (!d.lead || heldBy(p).lead))
+        .forEach(p => set(p.id, d.lead ? { role: baseText(role, false) } : atBase));
+      d.ids.forEach(id => set(id, { state: 'Deployed', place: 'BASE', team: '', teamRole: '', role: baseText(role, d.lead) }));
     } else if (o.action === 'callBack') set(d.id, { state: BASE_STATE, place: 'BASE', role: '', team: '' });
     else if (o.action === 'callBackAll') list.filter(p => p.state === 'Deployed' && p.place === d.code).forEach(p => set(p.id, { state: BASE_STATE, place: 'BASE', role: '', team: '' }));
     else if (o.action === 'moveAll') list.filter(p => p.state === 'Deployed' && p.place === d.from).forEach(p => set(p.id, { place: d.to }));
@@ -622,9 +641,50 @@ function peopleNow() {
       list.filter(p => p.state === 'On Standby' && p.team === d.team).forEach(p => set(p.id, { state: 'Deployed', place: tp, team: '' }));
     }
   });
+  // The main Incident Commander timed in on this laptop: fills the role, unless an officer changed it after that
+  const ic = icIn && baseRoles().find(r => r.code === 'IC'), me = ic && find(data.mainIc);
+  if (me && me.state === BASE_STATE && !queue.ops.some(o => o.at > icIn.time && (o.data.role === 'IC' || o.data.id === me.id))) {
+    list.filter(x => heldBy(x) && heldBy(x).name === ic.name).forEach(x => set(x.id, atBase));
+    set(me.id, { state: 'Deployed', role: ic.name });
+  }
   return list;
 }
 const live = () => peopleNow().filter(p => p.state !== 'Timed Out');
+// ---- Base roles (v0.5): the tracker's list, who holds what, and which runners are out
+const baseRoles = () => (data && data.baseRoles) || [];
+const baseText = (role, lead) => role.kind === 'Team' ? role.name + (lead ? ' · Team Leader' : ' · Member') : role.name;
+/** The Base role someone holds: { name, lead }, or null. */
+function heldBy(q) {
+  if (!q || q.state !== 'Deployed' || q.place !== 'BASE') return null;
+  const m = String(q.role || '').match(/^(.*) · (Team Leader|Member)$/);
+  return m ? { name: m[1], lead: m[2] === 'Team Leader' } : { name: q.role || '', lead: false };
+}
+const baseHolders = (name, L) => (L || live()).filter(q => heldBy(q) && (!name || heldBy(q).name === name))
+  .sort((a, b) => (heldBy(b).lead - heldBy(a).lead) || (person(a.id).name || '').localeCompare(person(b.id).name || ''));
+/** Runners out now: { runner name: { purpose, out } }, with what this laptop did since. */
+function runsNow() {
+  const out = {};
+  ((data && data.runs) || []).forEach(x => { out[x.runner] = { purpose: x.purpose, out: x.out }; });
+  queue.ops.forEach(o => {
+    const role = (o.action === 'startRun' || o.action === 'endRun') && baseRoles().find(r => r.code === o.data.role);
+    if (!role) return;
+    if (o.action === 'startRun') out[role.name] = { purpose: o.data.purpose, out: o.at }; else delete out[role.name];
+  });
+  return out;
+}
+/** A place's alerts. Base's are worked out here, so they follow what was just done on this laptop. */
+function alertsOf(b) {
+  if (!b) return [];
+  if ((places()[b.code] || {}).type !== 'Base' || !baseRoles().length) return b.alerts || [];
+  const L = live(), out = [];
+  baseRoles().forEach(r => {
+    const h = baseHolders(r.name, L);
+    if (r.code === 'IC' && !h.length && L.length) out.push('No ' + r.name + ' yet');
+    if (h.length && r.kind !== 'One Person' && h.length < r.min) out.push(r.name + ': ' + h.length + ' of at least ' + r.min);
+    if (h.length && r.kind === 'Team' && !h.some(q => heldBy(q).lead)) out.push(r.name + ': no Team Leader yet');
+  });
+  return out;
+}
 const places = () => (data && data.places) || {};
 const boardOf = (code) => ((data && data.board) || []).find(b => b.code === code);
 const statusOf = (code) => { const o = queue.ops.filter(x => x.action === 'status' && x.data.code === code).pop(); if (o) return o.data.status;
@@ -959,8 +1019,9 @@ function renderCounts() {
   const activeN = nonBase.filter(k => ['Active', 'Occupied'].indexOf(statusOf(k)) !== -1).length;
   const cards = [
     [L.filter(f).length, 'On duty'],
-    [L.filter(q => q.state === 'Deployed' && f(q)).length, 'Deployed'],
+    [L.filter(q => q.state === 'Deployed' && !heldBy(q) && f(q)).length, 'Deployed'],
     [L.filter(q => q.state === 'At Base (Deployable)' && f(q)).length, 'At Base · deployable'],
+    ...(baseRoles().length ? [[L.filter(q => heldBy(q) && f(q)).length, 'At Base · assigned']] : []),
     [L.filter(q => q.state === 'On Standby' && f(q)).length, 'At Base · on standby'],
     [L.filter(q => person(q.id).category === 'Doctor').length, 'Doctors on duty'],
     [activeN + ' / ' + nonBase.length, 'Places active']
@@ -986,7 +1047,7 @@ function renderCounts() {
 }
 function renderAlerts() {
   const list = [];
-  ((data && data.board) || []).forEach(b => (b.alerts || []).forEach(a => list.push([b.code, b.label || b.code, a])));
+  ((data && data.board) || []).forEach(b => alertsOf(b).forEach(a => list.push([b.code, b.label || b.code, a])));
   $('alert-count').textContent = list.length ? '(' + list.length + ')' : '';
   $('alerts').innerHTML = list.length ? list.map(a => `<div class="alert" data-code="${esc(a[0])}"><b>${esc(a[1])}</b>${esc(a[2])}</div>`).join('')
     : '<div class="muted">No alerts.</div>';
@@ -1001,8 +1062,9 @@ function renderPlaces() {
       const b = boardOf(k) || { deployed: 0, standbyTeams: [], max: 0 };
       const st = statusOf(k);
       const n = live().filter(q => pl[k].type === 'Base' ? q.state === BASE_STATE : q.state === 'Deployed' && q.place === k).length;
-      const here = pl[k].type === 'Base' ? n : (n + (b.max ? ' / ' + b.max : ''));
-      const alert = (b.alerts || []).length ? ' <span class="tag warn">' + b.alerts.length + '</span>' : '';
+      const held = pl[k].type === 'Base' ? baseHolders().length : 0;
+      const here = pl[k].type === 'Base' ? n + (held ? ' + ' + held + ' assigned' : '') : (n + (b.max ? ' / ' + b.max : ''));
+      const al = alertsOf(b).length, alert = al ? ' <span class="tag warn">' + al + '</span>' : '';
       const lv = subOf(k);
       return `<tr data-code="${esc(k)}"><td><b>${esc(pl[k].label)}</b> <span class="muted">${esc(pl[k].name)}${lv ? ' · ' + esc(lv) : ''}</span>${alert}</td>
         <td><span class="status s-${esc(st)}">${esc(st)}</span></td><td style="text-align:right">${esc(here)}</td>
@@ -1139,7 +1201,8 @@ function renderCard(code, box) {
     ${isBase || pinned ? '' : '<div class="note warn">No pin on the map yet. Place its pin in Edit Mode (button at the top) before setting it Active or Occupied.</div>'}
     ${cbRow}
     ${isBase ? '' : `<div class="btns" style="margin:0 0 8px">${sb('Active', 'Active')}${p.type === 'Station' ? sb('Occupied', 'Occupied…') : ''}${sb('Inactive', 'Inactive')}<button data-act="cb">Chairs and beds…</button></div>`}
-    <table class="lineup">${lines.join('') || '<tr><td colspan="2" class="muted">Nobody here.</td></tr>'}</table>
+    ${isBase ? baseRolesHtml() : ''}
+    <table class="lineup">${lines.join('') || '<tr><td colspan="2" class="muted">' + (isBase && baseRoles().length ? 'Nobody deployable.' : 'Nobody here.') + '</td></tr>'}</table>
     ${isBase ? '' : `<div class="btns">${st !== 'Inactive' ? '<button class="dark" data-act="dep">Deploy here…</button>' : ''}${here.length ? (st !== 'Occupied' ? '<button data-act="roles">Edit roles</button>' : '') + '<button data-act="mv">Move all…</button><button data-act="cball">Return all to Base</button>' : ''}</div>`}
     ${isBase ? '' : `${teamHtml}<div class="btns"><button data-act="team">+ New Standby Team</button></div>`}
     <div class="btns"><button data-act="lbl">${labelShown(code) ? "Hide this place's name tag" : "Show this place's name tag"}</button></div>`;
@@ -1151,6 +1214,7 @@ function renderCard(code, box) {
   box.querySelectorAll('[data-cb]').forEach(x => x.onclick = () => cbStep(code, x.dataset.cb, +x.dataset.d));
   box.querySelectorAll('[data-id]').forEach(a => a.onclick = (e) => { e.preventDefault(); personCard(a.dataset.id); });
   box.querySelectorAll('[data-st]').forEach(x => x.onclick = () => { if (x.dataset.st !== st || x.dataset.st === 'Occupied') setStatus(code, x.dataset.st); });
+  if (isBase) wireBaseRoles(box);
   if (act('cb')) act('cb').onclick = () => chairsBeds(code);
   if (act('dep')) act('dep').onclick = () => deployHere(code);
   if (act('mv')) act('mv').onclick = () => moveAll(code);
@@ -1194,15 +1258,16 @@ function renderTvCard(code, box) {
   const sub = subOf(code);
   const pills = [`<span class="status s-${esc(st)}">${esc(st)}</span>`];
   if (!isBase) pills.push(`<span class="pill" style="background:var(--band)">${here.length}${p.min ? ' of min ' + p.min : ''}${p.max ? ' · max ' + p.max : ''}</span>`);
-  else pills.push(`<span class="pill" style="background:var(--band)">${here.length} at Base</span>`);
+  else pills.push(`<span class="pill" style="background:var(--band)">${here.length} deployable${baseHolders().length ? ' · ' + baseHolders().length + ' assigned' : ''}</span>`);
   if (capOf(code, 'chairs') || b.chairsUsed) pills.push(`<span class="pill" style="background:var(--band)${(b.chairsUsed || 0) > capOf(code, 'chairs') ? ';color:#b91c1c' : ''}">Chairs ${b.chairsUsed || 0}/${capOf(code, 'chairs')}</span>`);
   if (capOf(code, 'beds') || b.bedsUsed) pills.push(`<span class="pill" style="background:var(--band)${(b.bedsUsed || 0) > capOf(code, 'beds') ? ';color:#b91c1c' : ''}">Beds ${b.bedsUsed || 0}/${capOf(code, 'beds')}</span>`);
-  const alerts = (b.alerts || []).map(a => `<div class="alert" style="cursor:default">${esc(a)}</div>`).join('');
+  const alerts = alertsOf(b).map(a => `<div class="alert" style="cursor:default">${esc(a)}</div>`).join('');
   box.innerHTML = `<div class="pc-head"><h2>${esc(p.label)} · ${esc(p.name)}</h2>${cards.length >= 2 ? '<button class="ca" data-act="closeall">Close all</button>' : ''}<button class="x" data-act="x" aria-label="Close">×</button></div>
     ${sub ? '<div class="muted" style="margin:6px 0 2px">' + esc(sub) + '</div>' : ''}
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">${pills.join('')}</div>
     ${!isBase && st === 'Occupied' && b.occupied ? '<div class="muted" style="margin-bottom:6px">' + esc(b.occupied) + '</div>' : ''}
     ${alerts}
+    ${isBase ? tvBaseRoles(nameCell) : ''}
     <table class="lineup">${lines.join('') || '<tr><td colspan="2" class="muted">Nobody here.</td></tr>'}</table>${teams}`;
   box.querySelector('[data-act="x"]').onclick = () => closeCard(code);
   const ca = box.querySelector('[data-act="closeall"]');
@@ -1254,7 +1319,7 @@ function personCard(id) {
   const pl = q && q.place ? places()[q.place] : null;
   const state = !q ? 'Not timed in today' : q.state === 'Timed Out' ? 'Timed out today' : q.state;
   openSheet(`<h2>${esc(p.name || id)}</h2>
-    <table class="lineup"><tr><td>ID</td><td>${esc(id)}</td></tr><tr><td>Title</td><td>${esc(p.category || '—')}</td></tr>
+    <table class="lineup"><tr><td>ID</td><td>${esc(id)}</td></tr><tr><td>Title</td><td>${esc(p.category || '—')}</td></tr><tr><td>Sex</td><td>${esc(p.sex || 'N/A')}</td></tr>
     <tr><td>Clearance</td><td>${esc(p.clearance || '—')}</td></tr><tr><td>Status</td><td>${esc(state)}${q && q.timeIn ? ' · in at ' + hhmm(q.timeIn) : ''}${q && q.pending ? '<span class="pend">waiting to upload</span>' : ''}</td></tr>
     <tr><td>Place</td><td>${esc(pl ? pl.name + (q.role ? ' · ' + q.role : '') : q && q.state === 'On Standby' ? (teamsNow().find(t => t.id === q.team) || {}).label || 'Standby' : '—')}</td></tr></table>
     <div>${p.minor === 'Yes' ? '<span class="tag minor">Minor</span>' : ''}</div>
@@ -1266,7 +1331,9 @@ function personCard(id) {
   const st = q ? q.state : '';
   if (!q) acts.push(['Time in', () => { closeSheet(); decide(id, id, ''); }]);
   if (st === BASE_STATE) acts.push(['Deploy…', () => sendPerson(id)]);
-  if (st === 'Deployed') acts.push(['Move…', () => sendPerson(id)], ['Call back to Base', () => queueOp('callBack', { id }, 'Call back ' + (p.name || id))]);
+  if (baseRoles().length && (st === BASE_STATE || heldBy(q))) acts.push([heldBy(q) ? 'Change Base role…' : 'Give a Base role…', () => chooseRole(id)]);
+  if (heldBy(q)) acts.push(['Deploy to a place…', () => sendPerson(id)], ['Take off the role', () => takeOff(id)]);
+  else if (st === 'Deployed') acts.push(['Move…', () => sendPerson(id)], ['Call back to Base', () => queueOp('callBack', { id }, 'Call back ' + (p.name || id))]);
   if (st === 'On Standby') acts.push(['Back to Base (leave the team)', () => queueOp('callBack', { id }, 'Call back ' + (p.name || id))]);
   if (q && st !== 'Timed Out') acts.push(['Time out…', () => { closeSheet(); decide(id, id, ''); }]);
   if (p.walkin) acts.push(['Update details', () => updateForm(id)]);
@@ -2193,7 +2260,7 @@ function decide(scanned, holder, linkId) {
   openSheet(`<h2>Time out?</h2><p style="font-size:18px"><b>${esc(p.name)}</b>${tag}</p>
     <p class="muted">${tin ? 'Timed in at ' + hhmm(tin) + ' (' + mins + ' min ago).' : ''}</p>
     ${tin && t - tin < MID_MS ? '<div class="alert">Only ' + mins + ' min since time in. The phones ignore a second scan this soon.</div>' : ''}
-    ${where ? '<div class="alert">Still listed at ' + esc(where) + '.</div>' : ''}
+    ${heldBy(q) ? '<div class="alert">' + esc(roleWarning(q)) + '</div>' : where ? '<div class="alert">Still listed at ' + esc(where) + '.</div>' : ''}
     <div class="actions"><button class="dark" id="to-yes">Time out now</button><button id="to-no">Cancel (don't record)</button></div>`);
   $('to-yes').onclick = () => { closeSheet(); record(scanned, holder, 'Out', linkId); tioMsg('<b>Time out</b> · ' + esc(p.name) + ' · ' + hhmm(t), false); };
   $('to-no').onclick = () => { closeSheet(); tioMsg('Time out cancelled: not recorded.', true); };
@@ -2346,6 +2413,7 @@ function walkinForm(doctor, done) {
     ${doctor === true ? '' : '<div id="w-catbox"><label>Category * (volunteers)</label><select id="w-cat"><option value="">Choose…</option>' + catOptions('') + '</select></div>'}
     <label>Mobile number *</label><input id="w-mob" inputmode="tel" placeholder="09XXXXXXXXX">
     <label class="check"><input type="checkbox" id="w-u18"> Under 18</label>
+    <label>Sex (optional)</label><select id="w-sex"><option value="">Not given</option><option>Male</option><option>Female</option></select>
     <label>Allergies (optional)</label><input id="w-all">
     <label>Conditions or limitations (optional)</label><input id="w-cond">
     <label>Emergency contact name (optional)</label><input id="w-en">
@@ -2379,7 +2447,7 @@ function walkinForm(doctor, done) {
     const seq = (store.get('seq', 0) || 0) + 1; store.set('seq', seq);
     const id = '@' + dutyYear() + '-W' + dev.code + '-' + String(seq).padStart(3, '0');
     const fields = { 'Family Name': fam, 'First Name': first, 'Type': isDoc ? 'Doctor' : 'Volunteer', 'Category': cat, 'Mobile': mob,
-      'Under 18': $('w-u18').checked ? 'Yes' : 'No', 'Allergies': $('w-all').value.trim(), 'Chronic Conditions': $('w-cond').value.trim(),
+      'Under 18': $('w-u18').checked ? 'Yes' : 'No', 'Sex': $('w-sex').value, 'Allergies': $('w-all').value.trim(), 'Chronic Conditions': $('w-cond').value.trim(),
       'Emergency Name': $('w-en').value.trim(), 'Emergency Phone': normMobile($('w-ep').value) || $('w-ep').value.trim() };
     queue.walkins.push({ id, fields, consent: consentObj(), at: new Date().toISOString() });
     saveQueue(); rebuild();
@@ -2400,7 +2468,7 @@ function consentAgain(p, done) {
   };
 }
 const FULL_FIELDS = [['Family Name', 'text'], ['First Name', 'text'], ['Middle Initial', 'text'], ['Suffix', 'text'], ['Nickname', 'text'],
-  ['Type', 'type'], ['Category', 'cat'], ['Mobile', 'tel'], ['Date of Birth', 'date'], ['Under 18', 'yesno'], ['Professional Title', 'text'],
+  ['Type', 'type'], ['Category', 'cat'], ['Mobile', 'tel'], ['Date of Birth', 'date'], ['Under 18', 'yesno'], ['Sex', 'sex'], ['Professional Title', 'text'],
   ['Occupation', 'text'], ['Program', 'text'], ['School', 'text'], ['Address', 'address'], ['City', 'text'], ['Barangay', 'barangay'],
   ['Emergency Name', 'text'], ['Emergency Relationship', 'text'], ['Emergency Phone', 'tel'], ['Chronic Conditions', 'text'],
   ['Physical Disabilities', 'text'], ['Allergies', 'text'], ['Medication', 'text'], ['Notes', 'text']];
@@ -2411,6 +2479,7 @@ function updateForm(id) {
     if (kind === 'type') return `<label>Type</label><select data-h="${h}"><option${v === 'Volunteer' ? ' selected' : ''}>Volunteer</option><option${v === 'Doctor' ? ' selected' : ''}>Doctor</option></select>`;
     if (kind === 'cat') return `<label>Category (volunteers)</label><select data-h="${h}"><option value=""></option>${catOptions(v)}</select>`;
     if (kind === 'yesno') return `<label>Under 18</label><select data-h="${h}"><option${v !== 'Yes' ? ' selected' : ''}>No</option><option${v === 'Yes' ? ' selected' : ''}>Yes</option></select>`;
+    if (kind === 'sex') return `<label>Sex (optional)</label><select data-h="${h}"><option value="">Not given</option>${['Male', 'Female'].map(x => `<option${v === x ? ' selected' : ''}>${x}</option>`).join('')}</select>`;
     if (kind === 'address' || kind === 'barangay') return `<label>${h}</label><input data-h="${h}" placeholder="${f['Address on File'] === 'Yes' ? 'On file (hidden here): type to replace' : 'Not on file'}">`;
     return `<label>${h}</label><input data-h="${h}" type="text" ${kind === 'date' ? 'placeholder="YYYY-MM-DD"' : ''} ${kind === 'tel' ? 'inputmode="tel"' : ''} value="${esc(v)}">`;
   };
@@ -2552,7 +2621,7 @@ function sendPerson(id) {
   $('sp-x').onclick = closeSheet;
   $('sp-go').onclick = () => {
     const to = $('sp-to').value, role = $('sp-role').querySelector('select').value;
-    tryDeploy([id], [role], to, (moving ? 'Move ' : 'Deploy ') + p.name + ' to ' + places()[to].name);
+    guardRole(id, 'Move', () => tryDeploy([id], [role], to, (moving ? 'Move ' : 'Deploy ') + p.name + ' to ' + places()[to].name));
   };
 }
 /** Send a lineup to one place (from the place's card): tick people At Base and give each a role. */
@@ -2701,6 +2770,157 @@ function addToTeam(team) {
     toast(person(r.dataset.id).name + ' added to ' + t.label + '.');
     r.remove();
   });
+}
+
+// ---------------- Base roles (v0.5, Phase 4 Step 3c, decided by Fritz 15 and 22 Dec 2026) ----------------
+// One person, one Base role. Assigning works offline; adding and removing roles needs internet. The rules are in Base.gs too.
+/** What leaving the role means, for the questions before moving or timing out a holder. */
+function roleWarning(q) {
+  const h = heldBy(q), run = runsNow()[h.name];
+  return person(q.id).name + ' has a Base role: ' + q.role + (run ? ' (on a run: ' + run.purpose + ')' : '') + '. They will leave it.';
+}
+/** Asks first when someone holds a Base role. */
+function guardRole(id, verb, fn) {
+  const q = live().find(x => x.id === id);
+  if (heldBy(q)) ask(verb + ' ' + person(id).name + '?', roleWarning(q), verb, fn); else fn();
+}
+function takeOff(id) {
+  const q = live().find(x => x.id === id);
+  if (!heldBy(q)) return;
+  ask('Take ' + person(id).name + ' off the role?', roleWarning(q) + ' They go back to At Base (deployable).', 'Take off', () => queueOp('callBack', { id }, person(id).name + ' off ' + q.role));
+}
+/** Gives a role, asking first when someone leaves another role or is replaced. */
+function giveRole(role, ids, lead) {
+  const L = live(), text = baseText(role, lead), names = ids.map(i => person(i).name).join(', ');
+  const leaving = ids.map(i => L.find(q => q.id === i)).filter(q => heldBy(q) && heldBy(q).name !== role.name);
+  const now = (role.kind === 'One Person' || lead) ? baseHolders(role.name, L).filter(q => ids.indexOf(q.id) === -1 && (!lead || heldBy(q).lead))[0] : null;
+  const d = { role: role.code, ids };
+  if (lead) d.lead = true;
+  if (leaving.length) d.move = true;
+  if (now) d.replace = true;
+  const go = () => queueOp('assignBase', d, names + ': ' + text);
+  const say = leaving.map(q => person(q.id).name + ' leaves ' + q.role + ' (one person, one Base role).');
+  if (now) say.push(person(now.id).name + (lead ? ' becomes a member of ' + role.name + '.' : ' goes back to At Base (deployable).'));
+  if (say.length) ask('Make ' + names + ' ' + text + '?', say.join(' '), 'Yes, change it', go); else go();
+}
+/** Pick people for a role from Base's card. People who already have another Base role are not listed. */
+function assignSheet(code, lead) {
+  const role = baseRoles().find(r => r.code === code); if (!role) return;
+  const single = role.kind === 'One Person' || lead;
+  const list = live().filter(q => q.state === BASE_STATE || (lead && heldBy(q) && heldBy(q).name === role.name && !heldBy(q).lead))
+    .sort((a, b) => (person(a.id).name || '').localeCompare(person(b.id).name || ''));
+  if (!list.length) { toast('Nobody is free at Base. People with a Base role can\'t take a second one.'); return; }
+  openSheet(`<h2>${esc(role.name)}${lead ? ' · Team Leader' : role.kind === 'Team' ? ' · Members' : ''}</h2>
+    <p class="muted" style="font-size:13px;margin:0 0 6px">People who already have a Base role are not listed: one person, one Base role.${role.kind === 'Runner' ? ' A runner needs at least ' + role.min + ' people.' : ''}</p>
+    <input id="br-q" placeholder="Filter by name or ID" autocomplete="off">
+    <div class="pick" id="br-list">${list.map(q => { const p = person(q.id); return `<div class="row" data-id="${esc(q.id)}"><label style="display:flex;gap:8px;align-items:center;margin:0;flex:1;cursor:pointer"><input type="${single ? 'radio' : 'checkbox'}" name="br" style="width:auto"><span class="nm">${esc(p.name || q.name)} <small class="muted">${esc(p.category || '')}</small></span></label></div>`; }).join('')}</div>
+    <div class="actions"><button class="dark" id="br-go">Assign</button><button id="br-x">Cancel</button></div>`);
+  const rows = () => [...$('br-list').querySelectorAll('[data-id]')];
+  $('br-q').oninput = () => { const v = $('br-q').value.trim().toLowerCase(); rows().forEach(r => r.classList.toggle('hidden', !!v && !r.textContent.toLowerCase().includes(v) && !r.dataset.id.toLowerCase().includes(v))); };
+  $('br-x').onclick = closeSheet;
+  $('br-go').onclick = () => {
+    const ids = rows().filter(r => r.querySelector('input').checked).map(r => r.dataset.id);
+    if (!ids.length) { toast(single ? 'Pick one person.' : 'Tick at least one person.'); return; }
+    giveRole(role, ids, lead);
+  };
+}
+/** From a person's card: give or change their one Base role. */
+function chooseRole(id) {
+  const q = live().find(x => x.id === id), opts = [];
+  baseRoles().forEach(r => { if (r.kind === 'Team') opts.push([r, true]); opts.push([r, false]); });
+  const free = opts.filter(o => !(heldBy(q) && q.role === baseText(o[0], o[1])));
+  openSheet(`<h2>${heldBy(q) ? 'Change' : 'Give'} Base role</h2><p><b>${esc(person(id).name)}</b>${heldBy(q) ? ' <span class="muted">now ' + esc(q.role) + '</span>' : ''}</p>
+    <label>Role</label><select id="cr-r">${free.map((o, i) => `<option value="${i}">${esc(baseText(o[0], o[1]))}</option>`).join('')}</select>
+    <p class="muted" style="font-size:12px">One person can hold only one Base role.</p>
+    <div class="actions"><button class="dark" id="cr-go">Save</button><button id="cr-x">Cancel</button></div>`);
+  $('cr-x').onclick = closeSheet;
+  $('cr-go').onclick = () => { const o = free[+$('cr-r').value]; giveRole(o[0], [id], o[1]); };
+}
+/** The roles on Base's card. */
+function baseRolesHtml() {
+  if (!baseRoles().length) return '';
+  const L = live(), runs = runsNow();
+  const who = (q, label) => `<tr><td>${esc(label)}</td><td><a href="#" data-id="${esc(q.id)}" draggable="true">${esc(person(q.id).name || q.name)}</a>${isDoctor(person(q.id)) ? ' <span class="tag doc">Doctor</span>' : ''}${q.pending ? '<span class="pend">waiting</span>' : ''} <button data-off="${esc(q.id)}" style="padding:0 7px;font-size:12px">Take off</button></td></tr>`;
+  const block = (r) => {
+    const h = baseHolders(r.name, L), run = h.length ? runs[r.name] : null, b = [];
+    let rows, tag = '';
+    if (r.kind === 'One Person') {
+      rows = h.map(q => who(q, 'Assigned')).join('');
+      if (r.code === 'IC' && h.length && data.mainIc && h[0].id !== data.mainIc) tag = ' <span class="tag warn">Stand-in</span>';
+      b.push(`<button data-as="${esc(r.code)}">${h.length ? 'Change…' : 'Assign…'}</button>`);
+    } else if (r.kind === 'Team') {
+      const tl = h.find(q => heldBy(q).lead);
+      rows = (tl ? who(tl, 'Team Leader') : h.length ? '<tr class="warnrow"><td>Team Leader</td><td>No Team Leader yet</td></tr>' : '') + h.filter(q => q !== tl).map(q => who(q, 'Member')).join('');
+      b.push(`<button data-as="${esc(r.code)}" data-lead="1">${tl ? 'Change Team Leader…' : 'Team Leader…'}</button>`, `<button data-as="${esc(r.code)}">Add members…</button>`);
+    } else {
+      rows = h.map(q => who(q, 'Runner')).join('');
+      if (run) tag = ` <span class="status s-Occupied">On a run</span>`;
+      else if (h.length) tag = h.length < r.min ? ` <span class="tag warn">${h.length} of at least ${r.min}</span>` : ' <span class="status s-Active">On standby at Base</span>';
+      if (run) rows = `<tr><td>Purpose</td><td>${esc(run.purpose)} · out since ${hhmm(run.out)}</td></tr>` + rows;
+      if (run) b.push(`<button class="dark" data-back="${esc(r.code)}">Back at Base</button>`);
+      else if (h.length >= r.min) b.push(`<button class="dark" data-run="${esc(r.code)}">Send on a run…</button>`);
+      b.push(`<button data-as="${esc(r.code)}">${h.length ? 'Add people…' : 'Assign…'}</button>`);
+    }
+    return `<div style="margin-top:8px;padding:8px;background:var(--band);border-radius:8px;font-size:13px"><b>${esc(r.name)}</b>${tag}${rows ? '<table class="lineup">' + rows + '</table>' : ' <span class="muted">empty</span>'}<div class="btns">${b.join('')}</div></div>`;
+  };
+  return `${baseRoles().map(block).join('')}<div class="btns" style="margin-bottom:12px"><button data-act="manage">Manage roles…</button></div>
+    <b style="font-size:13px">Deployable</b>`;
+}
+function wireBaseRoles(box) {
+  const on = (sel, fn) => box.querySelectorAll(sel).forEach(x => x.onclick = (e) => { e.preventDefault(); fn(x.dataset); });
+  on('[data-as]', d => assignSheet(d.as, !!d.lead));
+  on('[data-off]', d => takeOff(d.off));
+  on('[data-run]', d => runSheet(d.run));
+  on('[data-back]', d => { const r = baseRoles().find(x => x.code === d.back); queueOp('endRun', { role: d.back }, r.name + ' is back at Base'); });
+  on('[data-act="manage"]', manageRoles);
+}
+function runSheet(code) {
+  const r = baseRoles().find(x => x.code === code);
+  openSheet(`<h2>Send ${esc(r.name)} on a run</h2><p>${baseHolders(r.name).map(q => esc(person(q.id).name)).join('<br>')}</p>
+    <label>What is the run for? *</label><input id="rn-p" maxlength="120" placeholder="e.g. Water for Station 3" autocomplete="off">
+    <p class="err hidden" id="rn-err"></p><div class="actions"><button class="dark" id="rn-go">Send on the run</button><button id="rn-x">Cancel</button></div>`);
+  $('rn-p').focus();
+  $('rn-x').onclick = closeSheet;
+  const go = () => {
+    const purpose = $('rn-p').value.trim().replace(/\s+/g, ' ');
+    if (!purpose) { $('rn-err').textContent = 'Type what the run is for.'; $('rn-err').classList.remove('hidden'); return; }
+    queueOp('startRun', { role: code, purpose }, r.name + ' on a run: ' + purpose);
+  };
+  $('rn-go').onclick = go;
+  $('rn-p').onkeydown = (e) => { if (e.key === 'Enter') go(); };
+}
+/** Add and remove roles (needs internet). Incident Commander always stays. */
+function manageRoles() {
+  openSheet(`<h2>Base roles</h2><p class="muted" style="font-size:13px">Saved in the tracker straight away (needs internet). A removed role keeps its history; add the same name to bring it back.</p>
+    <div class="pick plist">${baseRoles().map(r => `<div class="row"><span class="nm"><b>${esc(r.name)}</b> <small class="muted">${r.kind === 'One Person' ? 'one person' : r.kind === 'Team' ? 'Team Leader and members, at least ' + r.min : 'runner, at least ' + r.min}</small></span><span class="btns">${r.code === 'IC' ? '<small class="muted">always kept</small>' : `<button data-rmr="${esc(r.code)}">Remove</button>`}</span></div>`).join('')}</div>
+    <h3 style="margin-top:12px">Add a role</h3>
+    <label>Name *</label><input id="mr-n" maxlength="30" placeholder="e.g. Runner 3 or First Aid Supplies" autocomplete="off">
+    <label>Who is in it</label><select id="mr-k"><option value="Team">A team (Team Leader and members)</option><option value="One Person">One person</option><option value="Runner">A runner (goes on runs, at least 2 people)</option></select>
+    <div id="mr-mb"><label>Smallest number of people</label><input id="mr-m" type="number" min="1" max="50" value="2"></div>
+    <p class="err hidden" id="mr-err"></p>
+    <div class="actions"><button class="dark" id="mr-add">Add role</button><button id="mr-x">Close</button></div>`);
+  $('mr-x').onclick = closeSheet;
+  $('mr-k').onchange = () => $('mr-mb').classList.toggle('hidden', $('mr-k').value === 'One Person');
+  $('mr-add').onclick = async (e) => {
+    const name = $('mr-n').value.trim();
+    const err = (m) => { $('mr-err').textContent = m; $('mr-err').classList.remove('hidden'); };
+    if (!name) return err('Type a name.');
+    if (baseRoles().some(r => r.name.toLowerCase() === name.toLowerCase())) return err('There is already a role called ' + name + '.');
+    if (await runNow('addBaseRole', { name, kind: $('mr-k').value, min: $('mr-m').value }, 'Add ' + name, e.currentTarget)) manageRoles();
+  };
+  $('sheet').querySelectorAll('[data-rmr]').forEach(b => b.onclick = () => {
+    const r = baseRoles().find(x => x.code === b.dataset.rmr), h = baseHolders(r.name);
+    if (queue.ops.some(o => o.data.role === r.code)) { toast('Changes to ' + r.name + ' are still waiting. Press Send now at the top first.'); return; }
+    ask('Remove ' + r.name + '?', h.length ? h.map(q => person(q.id).name).join(', ') + (h.length > 1 ? ' go' : ' goes') + ' back to At Base (deployable).' : 'Nobody is in it now.', 'Remove', async () => {
+      if (await runNow('removeBaseRole', { role: r.code }, 'Remove ' + r.name)) manageRoles();
+    });
+  });
+}
+/** The TV's Base card: names and roles only. */
+function tvBaseRoles(nameCell) {
+  const L = live(), runs = runsNow();
+  const rows = baseRoles().map(r => baseHolders(r.name, L).map(q => `<tr><td>${esc(q.role)}</td><td>${nameCell(q)}${runs[r.name] ? '<div class="muted" style="font-size:.8em">on a run: ' + esc(runs[r.name].purpose) + '</div>' : ''}</td></tr>`).join('')).join('');
+  return rows ? `<table class="lineup" style="margin-bottom:10px">${rows}</table>` : '';
 }
 
 // ---------------- Sending to the tracker ----------------
@@ -2909,14 +3129,15 @@ function setupDrop() {
     if (!id || !g) { toast('Drop the name on a pin to deploy them there.'); return; }
     const code = g.dataset.code, p = places()[code], q = live().find(x => x.id === id);
     if (!q) { toast(person(id).name + ' is not timed in yet. Time them in first (open their card).'); return; }
+    if (p.type === 'Base' && heldBy(q)) { takeOff(id); return; }
     if (p.type === 'Base') { queueOp('callBack', { id }, 'Return ' + person(id).name + ' to Base'); return; }
-    tryDeploy([id], ['Member'], code, person(id).name + (q.state === 'Deployed' ? ' moved to ' : ' deployed to ') + p.name);
+    guardRole(id, 'Move', () => tryDeploy([id], ['Member'], code, person(id).name + (q.state === 'Deployed' ? ' moved to ' : ' deployed to ') + p.name));
   });
 }
 
 // ---- Undo for 10 seconds after a deploy or move (only while it is still waiting on this laptop)
 let opsInFlight = {};
-const UNDOABLE = ['deploy', 'callBack', 'callBackAll', 'moveAll', 'swap', 'standby'];
+const UNDOABLE = ['deploy', 'callBack', 'callBackAll', 'moveAll', 'swap', 'standby', 'assignBase'];
 function offerUndo(op) {
   if (UNDOABLE.indexOf(op.action) === -1) return;
   let u = $('undo');
@@ -3213,6 +3434,9 @@ function guide() {
     <p><b>Places</b>: click a pin or a row in Places to open its card over the map (× closes it). Up to 3 cards can be open at once:
     drag a card by its title bar, click it to bring it to the front; opening a 4th takes the oldest card's spot; <b>Close all</b> in a card's title bar closes them all.
     A place needs its pin on the map before it can be set Active or Occupied.</p>
+    <p><b>Base roles</b> (on Base's card): <b>Assign…</b> gives someone Incident Commander, Logistics, Communications or a Runner. One person can hold only
+    one Base role, so people who have one are not listed for another; to switch someone, open their card and press <b>Change Base role…</b>. Role holders are not deployable.
+    A Runner needs at least 2 people: <b>Send on a run…</b> asks what for, <b>Back at Base</b> ends the run. <b>Manage roles…</b> adds or removes roles (needs internet). Every role starts the day empty.</p>
     <p><b>Chairs and beds…</b> (on a place's card): how many are there and how many are in use. A new number counts for today; tick the box to keep it for the next days.
     More in use than there are shows in red but is still allowed.</p>
     <p><b>Legend</b>: click an item (for example Inactive or Position) to highlight those pins and bring them to the top; click it again to clear.
