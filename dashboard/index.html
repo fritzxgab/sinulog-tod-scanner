@@ -18,6 +18,7 @@
   web app address and the new Google Client ID), then upload this file again. The address is the scanner's address plus
   dashboard/ (https://fritzxgab.github.io/sinulog-tod-scanner/dashboard/). TEST COPY: add ?test to the address.
 
+  v0.5.1 22 Dec 2026 The Sex field stays hidden until the tracker is on back end v0.15, which can store it (as on the phones).
   v0.5  22 Dec 2026  Phase 4, Step 3c (decided by Fritz 15 and 22 Dec; needs back end v0.15):
                      Base roles on Base's card: Incident Commander, Logistics, Communications, Runners, and any role added with
                      Manage roles… One person can hold only one Base role: people who have one are not offered for another.
@@ -480,7 +481,7 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '0.5';
+const APP_VERSION = '0.5.1';
 const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);
 const TV = /[?&]tv\b/.test(location.search);
 const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
@@ -580,6 +581,8 @@ function walkinToPerson(id, f, consentYear, isPending) {
 }
 const normMobile = (v) => { let d = String(v || '').replace(/\D/g, ''); if (/^639\d{9}$/.test(d)) d = '0' + d.slice(2); else if (/^9\d{9}$/.test(d)) d = '0' + d; return /^09\d{9}$/.test(d) ? d : ''; };
 const isSpareId = (id) => /SLV\*\d+$/.test(String(id || '').toUpperCase()) || /^Spare/.test((byId[id] && byId[id].type) || '');
+/** The tracker can store Sex from back end v0.15 on; until then the field is hidden, so nothing typed is lost. */
+const hasSex = () => { const v = String((data && data.version) || '0').split('.').map(Number); return v[0] > 0 || (v[1] || 0) >= 15; };
 const isWalkin = (p) => p && /^Walk-in/.test(p.type || '');
 const isDoctor = (p) => p && (p.category === 'Doctor' || p.type === 'Walk-in Doctor' || p.type === 'Doctor');
 function nameFor(id) {
@@ -1319,7 +1322,7 @@ function personCard(id) {
   const pl = q && q.place ? places()[q.place] : null;
   const state = !q ? 'Not timed in today' : q.state === 'Timed Out' ? 'Timed out today' : q.state;
   openSheet(`<h2>${esc(p.name || id)}</h2>
-    <table class="lineup"><tr><td>ID</td><td>${esc(id)}</td></tr><tr><td>Title</td><td>${esc(p.category || '—')}</td></tr><tr><td>Sex</td><td>${esc(p.sex || 'N/A')}</td></tr>
+    <table class="lineup"><tr><td>ID</td><td>${esc(id)}</td></tr><tr><td>Title</td><td>${esc(p.category || '—')}</td></tr>${hasSex() ? `<tr><td>Sex</td><td>${esc(p.sex || 'N/A')}</td></tr>` : ''}
     <tr><td>Clearance</td><td>${esc(p.clearance || '—')}</td></tr><tr><td>Status</td><td>${esc(state)}${q && q.timeIn ? ' · in at ' + hhmm(q.timeIn) : ''}${q && q.pending ? '<span class="pend">waiting to upload</span>' : ''}</td></tr>
     <tr><td>Place</td><td>${esc(pl ? pl.name + (q.role ? ' · ' + q.role : '') : q && q.state === 'On Standby' ? (teamsNow().find(t => t.id === q.team) || {}).label || 'Standby' : '—')}</td></tr></table>
     <div>${p.minor === 'Yes' ? '<span class="tag minor">Minor</span>' : ''}</div>
@@ -2413,7 +2416,7 @@ function walkinForm(doctor, done) {
     ${doctor === true ? '' : '<div id="w-catbox"><label>Category * (volunteers)</label><select id="w-cat"><option value="">Choose…</option>' + catOptions('') + '</select></div>'}
     <label>Mobile number *</label><input id="w-mob" inputmode="tel" placeholder="09XXXXXXXXX">
     <label class="check"><input type="checkbox" id="w-u18"> Under 18</label>
-    <label>Sex (optional)</label><select id="w-sex"><option value="">Not given</option><option>Male</option><option>Female</option></select>
+    ${hasSex() ? '<label>Sex (optional)</label><select id="w-sex"><option value="">Not given</option><option>Male</option><option>Female</option></select>' : ''}
     <label>Allergies (optional)</label><input id="w-all">
     <label>Conditions or limitations (optional)</label><input id="w-cond">
     <label>Emergency contact name (optional)</label><input id="w-en">
@@ -2447,7 +2450,7 @@ function walkinForm(doctor, done) {
     const seq = (store.get('seq', 0) || 0) + 1; store.set('seq', seq);
     const id = '@' + dutyYear() + '-W' + dev.code + '-' + String(seq).padStart(3, '0');
     const fields = { 'Family Name': fam, 'First Name': first, 'Type': isDoc ? 'Doctor' : 'Volunteer', 'Category': cat, 'Mobile': mob,
-      'Under 18': $('w-u18').checked ? 'Yes' : 'No', 'Sex': $('w-sex').value, 'Allergies': $('w-all').value.trim(), 'Chronic Conditions': $('w-cond').value.trim(),
+      'Under 18': $('w-u18').checked ? 'Yes' : 'No', 'Sex': $('w-sex') ? $('w-sex').value : '', 'Allergies': $('w-all').value.trim(), 'Chronic Conditions': $('w-cond').value.trim(),
       'Emergency Name': $('w-en').value.trim(), 'Emergency Phone': normMobile($('w-ep').value) || $('w-ep').value.trim() };
     queue.walkins.push({ id, fields, consent: consentObj(), at: new Date().toISOString() });
     saveQueue(); rebuild();
@@ -2479,7 +2482,7 @@ function updateForm(id) {
     if (kind === 'type') return `<label>Type</label><select data-h="${h}"><option${v === 'Volunteer' ? ' selected' : ''}>Volunteer</option><option${v === 'Doctor' ? ' selected' : ''}>Doctor</option></select>`;
     if (kind === 'cat') return `<label>Category (volunteers)</label><select data-h="${h}"><option value=""></option>${catOptions(v)}</select>`;
     if (kind === 'yesno') return `<label>Under 18</label><select data-h="${h}"><option${v !== 'Yes' ? ' selected' : ''}>No</option><option${v === 'Yes' ? ' selected' : ''}>Yes</option></select>`;
-    if (kind === 'sex') return `<label>Sex (optional)</label><select data-h="${h}"><option value="">Not given</option>${['Male', 'Female'].map(x => `<option${v === x ? ' selected' : ''}>${x}</option>`).join('')}</select>`;
+    if (kind === 'sex') return !hasSex() ? '' : `<label>Sex (optional)</label><select data-h="${h}"><option value="">Not given</option>${['Male', 'Female'].map(x => `<option${v === x ? ' selected' : ''}>${x}</option>`).join('')}</select>`;
     if (kind === 'address' || kind === 'barangay') return `<label>${h}</label><input data-h="${h}" placeholder="${f['Address on File'] === 'Yes' ? 'On file (hidden here): type to replace' : 'Not on file'}">`;
     return `<label>${h}</label><input data-h="${h}" type="text" ${kind === 'date' ? 'placeholder="YYYY-MM-DD"' : ''} ${kind === 'tel' ? 'inputmode="tel"' : ''} value="${esc(v)}">`;
   };
