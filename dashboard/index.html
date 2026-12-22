@@ -18,6 +18,11 @@
   web app address and the new Google Client ID), then upload this file again. The address is the scanner's address plus
   dashboard/ (https://fritzxgab.github.io/sinulog-tod-scanner/dashboard/). TEST COPY: add ?test to the address.
 
+  v0.7  22 Dec 2026  Back on duty (asked by Fritz 22 Dec; needs back end v0.16): someone who timed out can return any number of times.
+                     Scanning them, or Back on duty… on their card, asks: they came back (the time away is not counted), or the time
+                     out was a mistake (no time lost). Time in and deploy… on the card of someone not timed in yet, for when a phone
+                     has not sent its scan. If a phone's late time out takes someone off a post, a notification says so. Actions made
+                     before a person's time out or return no longer change where they are now.
   v0.6  22 Dec 2026  Volunteers list (asked by Fritz 22 Dec): a Volunteers button in the top bar opens a full-width, scrollable
                      list of everyone with an ID, with the phone Lookup's filters (plus Timed out), a count on each, sorting and
                      search. Green = timed in, grey = not on duty, amber tag = Not cleared or Minor. No health details in the
@@ -236,6 +241,7 @@
   #menu button { text-align:left; border:0; }
   #menu button:hover { background:var(--band); }
   .sheet label { display:block; margin:9px 0 3px; font-size:13px; color:var(--slate); }
+  .lvl button br + * { font-weight:400; }
   .sheet label.check { display:flex; gap:8px; align-items:flex-start; font-size:13px; }
   .sheet label.check input { width:auto; margin-top:3px; }
   select { font:inherit; width:100%; padding:8px 10px; border:1px solid #94a3b8; border-radius:7px; background:#fff; }
@@ -517,7 +523,7 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '0.6';
+const APP_VERSION = '0.7';
 const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);
 const TV = /[?&]tv\b/.test(location.search);
 const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
@@ -619,6 +625,8 @@ const normMobile = (v) => { let d = String(v || '').replace(/\D/g, ''); if (/^63
 const isSpareId = (id) => /SLV\*\d+$/.test(String(id || '').toUpperCase()) || /^Spare/.test((byId[id] && byId[id].type) || '');
 /** The tracker can store Sex from back end v0.15 on; until then the field is hidden, so nothing typed is lost. */
 const hasSex = () => { const v = String((data && data.version) || '0').split('.').map(Number); return v[0] > 0 || (v[1] || 0) >= 15; };
+/** Back on duty needs back end v0.16. */
+const hasBack = () => { const v = String((data && data.version) || '0').split('.').map(Number); return v[0] > 0 || (v[1] || 0) >= 16; };
 const isWalkin = (p) => p && /^Walk-in/.test(p.type || '');
 const isDoctor = (p) => p && (p.category === 'Doctor' || p.type === 'Walk-in Doctor' || p.type === 'Doctor');
 function nameFor(id) {
@@ -639,20 +647,33 @@ const BASE_STATE = 'At Base (Deployable)';
 function peopleNow() {
   const list = ((data && data.people) || []).map(p => Object.assign({}, p));
   const find = (id) => list.find(p => p.id === id);
-  const set = (id, f) => { const p = find(id); if (p) Object.assign(p, f, { pending: true }); };
+  let set = (id, f) => { const p = find(id); if (p) Object.assign(p, f, { pending: true }); };
   const atBase = { state: BASE_STATE, place: 'BASE', role: '', team: '', teamRole: '' };
   let icIn = null;
-  queue.scans.forEach(s => {
+  // v0.7: what this laptop did is applied in the order it happened, time records and deployments together
+  const doScan = (s) => {
+    if (s.action === 'Return') return;                // a card handed back, not a person
     const who = s.holder || s.id;
     const p = find(who);
-    if (s.action === 'Out') set(who, { state: 'Timed Out', timeOut: s.time });
-    else if (!p) {
+    if (s.action === 'Out') {
+      if (!p || p.state === 'Timed Out') return;
+      const was = { state: p.state, place: p.place, role: p.role, team: p.team, teamRole: p.teamRole };
+      set(who, { state: 'Timed Out', timeOut: s.time, was });
+    } else if (p && p.state === 'Timed Out') {
+      const undo = s.action === 'Undo Out';
+      const stints = p.stints || [{ tin: p.timeIn, tout: p.timeOut }];
+      set(who, Object.assign({}, atBase, undo && p.was, { timeOut: '', from: s.time, since: s.time }, undo ? {} : { timeIn: s.time, stints: stints.concat([{ tin: s.time, tout: '' }]) }));
+    } else if (!p) {
       list.push({ id: who, name: person(who).name, state: BASE_STATE, place: 'BASE', role: '', team: '', timeIn: s.time, pending: true });
       if (who === (data && data.mainIc)) icIn = s;
     }
-  });
-  queue.ops.forEach(o => {
-    const d = o.data;
+  };
+  let opAt = '';
+  const setAny = set;
+  const setOp = (id, f) => { const p = find(id);     // never someone timed out, nor from before a return the tracker knows
+    if (p && p.state !== 'Timed Out' && !(p.stints && p.stints.length > 1 && opAt && new Date(opAt) < new Date(p.timeIn))) setAny(id, f); };
+  const doOp = (o) => {
+    const d = o.data; opAt = o.at || '';
     if (o.action === 'deploy') {
       const occ = statusOf(String(d.to)) === 'Occupied';
       (d.ids || [d.id]).forEach((id, i) => set(id, { state: 'Deployed', place: d.to, team: '', role: occ ? 'Support' : (d.roles && d.roles[i]) || d.role || 'Member' }));
@@ -679,7 +700,11 @@ function peopleNow() {
         : set(p.id, { state: BASE_STATE, place: 'BASE', role: '', team: '' }));
       list.filter(p => p.state === 'On Standby' && p.team === d.team).forEach(p => set(p.id, { state: 'Deployed', place: tp, team: '' }));
     }
-  });
+  };
+  queue.scans.map(x => [x.time, 0, x]).concat(queue.ops.map(x => [x.at || '', 1, x])).map((e, i) => e.concat(i))
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1] || a[3] - b[3]))
+    .forEach(e => { if (e[1]) { set = setOp; doOp(e[2]); } else { set = setAny; doScan(e[2]); } });
+  set = setAny;
   // The main Incident Commander timed in on this laptop: fills the role, unless an officer changed it after that
   const ic = icIn && baseRoles().find(r => r.code === 'IC'), me = ic && find(data.mainIc);
   if (me && me.state === BASE_STATE && !queue.ops.some(o => o.at > icIn.time && (o.data.role === 'IC' || o.data.id === me.id))) {
@@ -1359,7 +1384,7 @@ function personCard(id) {
   const state = !q ? 'Not timed in today' : q.state === 'Timed Out' ? 'Timed out today' : q.state;
   openSheet(`<h2>${esc(p.name || id)}</h2>
     <table class="lineup"><tr><td>ID</td><td>${esc(id)}</td></tr><tr><td>Title</td><td>${esc(p.category || '—')}</td></tr>${hasSex() ? `<tr><td>Sex</td><td>${esc(p.sex || 'N/A')}</td></tr>` : ''}
-    <tr><td>Clearance</td><td>${esc(p.clearance || '—')}</td></tr><tr><td>Status</td><td>${esc(state)}${q && q.timeIn ? ' · in at ' + hhmm(q.timeIn) : ''}${q && q.pending ? '<span class="pend">waiting to upload</span>' : ''}</td></tr>
+    <tr><td>Clearance</td><td>${esc(p.clearance || '—')}</td></tr><tr><td>Status</td><td>${esc(state)}${q && q.stints && q.stints.length > 1 ? ' · on duty today: ' + esc(stintText(q)) : q && q.timeIn ? ' · in at ' + hhmm(q.timeIn) + (q.timeOut ? ', out at ' + hhmm(q.timeOut) : '') : ''}${q && q.pending ? '<span class="pend">waiting to upload</span>' : ''}</td></tr>
     <tr><td>Place</td><td>${esc(pl ? pl.name + (q.role ? ' · ' + q.role : '') : q && q.state === 'On Standby' ? (teamsNow().find(t => t.id === q.team) || {}).label || 'Standby' : '—')}</td></tr></table>
     <div>${p.minor === 'Yes' ? '<span class="tag minor">Minor</span>' : ''}</div>
     <div id="pc-sens"></div>
@@ -1368,7 +1393,12 @@ function personCard(id) {
   $('pc-x').onclick = closeSheet;
   const acts = [];
   const st = q ? q.state : '';
-  if (!q) acts.push(['Time in', () => { closeSheet(); decide(id, id, ''); }]);
+  if (!q) acts.push(['Time in', () => { closeSheet(); decide(id, id, ''); }], ['Time in and deploy…', () => {   // v0.7: a phone may not have sent its scan yet
+    closeSheet(); decide(id, id, '');
+    const now = peopleNow().find(x => x.id === id);
+    if (now && now.state === BASE_STATE) sendPerson(id); else if (now) personCard(id);   // the main Incident Commander already has a role
+  }]);
+  if (st === 'Timed Out' && hasBack()) acts.push(['Back on duty…', () => backSheet(id, id, '', false, () => personCard(id))]);
   if (st === BASE_STATE) acts.push(['Deploy…', () => sendPerson(id)]);
   if (baseRoles().length && (st === BASE_STATE || heldBy(q))) acts.push([heldBy(q) ? 'Change Base role…' : 'Give a Base role…', () => chooseRole(id)]);
   if (heldBy(q)) acts.push(['Deploy to a place…', () => sendPerson(id)], ['Take off the role', () => takeOff(id)]);
@@ -2292,8 +2322,11 @@ function decide(scanned, holder, linkId) {
     $('uk-x').onclick = closeSheet;
     return;
   }
-  if (q.state === 'Timed Out') { tioMsg('<b>' + esc(p.name) + '</b>: already timed out today. Not recorded.', true); return; }
-  const tin = q.timeIn ? new Date(q.timeIn).getTime() : 0;
+  if (q.state === 'Timed Out') {
+    if (hasBack()) { backSheet(scanned, holder, linkId, true); return; }
+    tioMsg('<b>' + esc(p.name) + '</b>: already timed out today. Not recorded.', true); return;
+  }
+  const tin = q.from || q.timeIn ? new Date(q.from || q.timeIn).getTime() : 0;
   const mins = tin ? Math.round((t - tin) / 60000) : 0;
   const where = q.state === 'Deployed' && places()[q.place] ? places()[q.place].name : q.state === 'On Standby' ? 'a Standby Team' : '';
   openSheet(`<h2>Time out?</h2><p style="font-size:18px"><b>${esc(p.name)}</b>${tag}</p>
@@ -2304,8 +2337,40 @@ function decide(scanned, holder, linkId) {
   $('to-yes').onclick = () => { closeSheet(); record(scanned, holder, 'Out', linkId); tioMsg('<b>Time out</b> · ' + esc(p.name) + ' · ' + hhmm(t), false); };
   $('to-no').onclick = () => { closeSheet(); tioMsg('Time out cancelled: not recorded.', true); };
 }
-function record(scanned, holder, action, linkId) {
+/** v0.7: someone who already timed out today. scanned = their card is here now, so they may also be leaving. */
+function backSheet(scanned, holder, linkId, atDesk, then) {
+  const p = person(holder), q = peopleNow().find(x => x.id === holder);
+  if (!q || q.state !== 'Timed Out') return;
+  // A walk-in comes back with a Spare ID card: the one they had, if it is still theirs, else a new one
+  let card = scanned, hand = '';
+  if (isWalkin(p) && !linkId && !isSpareId(scanned)) {
+    const mine = spareState().all.find(c => holderOf(c) === holder);
+    if (!mine) { needSpare(holder); return; }
+    card = mine; hand = `<div class="note">Walk-in: hand them Spare ID <b>${esc(mine)}</b> again.</div>`;
+  }
+  const out = q.timeOut ? ' at ' + hhmm(q.timeOut) : '';
+  openSheet(`<h2>Already timed out today</h2><p style="font-size:18px;margin:0"><b>${esc(p.name)}</b></p><p class="muted">Timed out${out}.${q.stints && q.stints.length > 1 ? ' On duty today: ' + esc(stintText(q)) + '.' : ''}</p>${hand}
+    <div class="lvl"><button class="dark" id="bk-back"><b>Back on duty</b><br>They left and came back. The time away is not counted.</button>
+    <button id="bk-undo"><b>Timed out by mistake</b><br>They never left. No time is lost.</button>
+    ${atDesk ? '<button id="bk-out"><b>They are leaving now</b><br>Another device recorded them as back on duty and this laptop has not heard yet.</button>' : ''}</div>
+    <label>Note (optional)</label><input id="bk-note" maxlength="120" autocomplete="off">
+    <div class="actions"><button id="bk-x">Cancel (don't record)</button></div>`);
+  const go = (action, why, msg) => () => {
+    const extra = $('bk-note').value.trim();
+    closeSheet(); record(card, holder, action, linkId, why + (extra ? ' · ' + extra : ''));
+    tioMsg('<b>' + msg + '</b> · ' + esc(p.name) + ' · ' + hhmm(Date.now()), false);
+    if (then && action !== 'Out') then();
+  };
+  $('bk-back').onclick = go('Back', 'Came back', 'Back on duty');
+  $('bk-undo').onclick = go('Undo Out', 'Timed out by mistake', 'Time out undone');
+  if ($('bk-out')) $('bk-out').onclick = go('Out', 'Leaving; this laptop had not heard of the return', 'Time out noted (counts once the other device sends the return)');
+  $('bk-x').onclick = () => { closeSheet(); if (atDesk) tioMsg('Not recorded.', true); };
+}
+/** "8:00 AM to 12:00 PM, 2:00 PM to now" */
+const stintText = (q) => (q.stints || []).map((x, i, a) => hhmm(x.tin) + ' to ' + (x.tout ? hhmm(x.tout) : i === a.length - 1 && q.timeOut ? hhmm(q.timeOut) : 'now')).join(', ');
+function record(scanned, holder, action, linkId, note) {
   const s = { scanId: 'S-' + dev.code + '-' + uid(), time: new Date().toISOString(), id: scanned, device: devName(), action, holder };
+  if (note) s.note = note;
   if (linkId) s.linkId = linkId;
   queue.scans.push(s); saveQueue();
   recent[holder] = Date.now();
@@ -2964,11 +3029,29 @@ function tvBaseRoles(nameCell) {
 
 // ---------------- Sending to the tracker ----------------
 /** Sends everything waiting: first walk-ins, updates, links, views and scans in one upload, then each op in order. */
+/**
+ * v0.7: time outs and returns made AFTER a waiting action for the same person go after that action, or the tracker would refuse
+ * it ("already timed out"). This matters when the laptop was offline for a while. Returns the scan IDs to hold back.
+ */
+function heldBack() {
+  const first = {}, out = {};
+  queue.ops.forEach(o => (o.data.ids || (o.data.id ? [o.data.id] : [])).forEach(id => { if (o.at && (!first[id] || o.at < first[id])) first[id] = o.at; }));
+  queue.scans.forEach(s => { const h = s.holder || s.id; if (s.action !== 'In' && first[h] && s.time > first[h]) out[s.scanId] = true; });
+  return out;
+}
 async function sendWaiting() {
+  const held = heldBack();
+  let rosterChanged = await sendRecords(held);
+  if (await sendOps()) rosterChanged = true;
+  if (Object.keys(held).length) { if (await sendRecords({})) rosterChanged = true; freshNow = null; }   // ask for the picture again
+  return rosterChanged;
+}
+async function sendRecords(held) {
   let rosterChanged = false;
-  for (let round = 0; round < 4 && (queue.walkins.length + queue.updates.length + queue.links.length + queue.views.length + queue.scans.length); round++) {
+  const scansNow = () => queue.scans.filter(s => !held[s.scanId]);
+  for (let round = 0; round < 4 && (queue.walkins.length + queue.updates.length + queue.links.length + queue.views.length + scansNow().length); round++) {
     const take = { walkins: queue.walkins.slice(0, 100), updates: queue.updates.slice(0, 100), links: queue.links.slice(0, 100),
-                   views: queue.views.slice(0, 300), scans: queue.scans.slice(0, 300).map(s => ({ scanId: s.scanId, time: s.time, id: s.id, device: s.device, action: s.action })) };
+                   views: queue.views.slice(0, 300), scans: scansNow().slice(0, 300).map(s => ({ scanId: s.scanId, time: s.time, id: s.id, device: s.device, action: s.action, note: s.note })) };
     const res = await call('upload', take);
     const drop = (kind, label, key) => {
       (Array.isArray(res[kind]) ? res[kind] : []).forEach((r, i) => { if (r && r.ok === false) addProblem(label(take[kind][i]), r.error); });
@@ -2983,7 +3066,10 @@ async function sendWaiting() {
     if (take.walkins.length || take.updates.length || take.links.length) rosterChanged = true;
     saveQueue();
   }
-  if (queue.ops.some(o => o.action === 'markCard')) rosterChanged = true;
+  return rosterChanged;
+}
+async function sendOps() {
+  const rosterChanged = queue.ops.some(o => o.action === 'markCard');
   // v0.4.2: the actions go together in one request (40 at a time); the tracker answers each one and sends the new picture
   const done = [], refused = [];
   while (queue.ops.length) {
@@ -3174,7 +3260,7 @@ function volRows() {
         status: cardLost(p.id) ? 'Lost' : h ? 'Linked: ' + person(h).name : 'Not linked' };
     }
     const st = !q ? 'notin' : q.state === 'Timed Out' ? 'out' : 'in';
-    return { id: p.id, p, name: p.name || p.id, category: p.category || '', st, status: V_STATUS[st],
+    return { id: p.id, p, name: p.name || p.id, category: p.category || '', st, status: V_STATUS[st], back: q && q.stints ? q.stints.length - 1 : 0,
       timeIn: (q && q.timeIn) || '', timeOut: (st === 'out' && q.timeOut) || '', pending: !!(p.pending || (q && q.pending)),
       place: st !== 'in' ? '' : q.state === 'On Standby' ? (teams[q.team] || {}).label || 'Standby' : q.state === BASE_STATE ? 'Base (deployable)' : (pl[q.place] || {}).name || q.place || '',
       role: st === 'in' && q.state !== BASE_STATE ? q.role || '' : '' };
@@ -3207,7 +3293,7 @@ function renderVols() {
     });
   $('v-count').textContent = list.length + ' shown';
   const cell = { name: x => esc(x.name) + (isDoctor(x.p) ? '<span class="tag doc">Doctor</span>' : '') + (isWalkin(x.p) ? '<span class="tag walkin">Walk-in</span>' : '') +
-      (notCleared(x.p) ? '<span class="tag warn">Not cleared</span>' : '') + (x.p.minor === 'Yes' ? '<span class="tag minor">Minor</span>' : '') + (x.pending ? '<span class="pend">waiting</span>' : ''),
+      (notCleared(x.p) ? '<span class="tag warn">Not cleared</span>' : '') + (x.p.minor === 'Yes' ? '<span class="tag minor">Minor</span>' : '') + (x.back ? '<span class="tag" style="background:#e2e8f0;color:#334155">Returned' + (x.back > 1 ? ' ×' + x.back : '') + '</span>' : '') + (x.pending ? '<span class="pend">waiting</span>' : ''),
     status: x => `<span class="vst ${x.st}">${esc(x.status)}</span>`, timeIn: x => x.timeIn ? hhmm(x.timeIn) : '', timeOut: x => x.timeOut ? hhmm(x.timeOut) : '' };
   $('v-body').innerHTML = list.map(x => `<tr class="${x.st}" data-v="${esc(x.id)}">` + cols.map(([c]) =>
     `<td${/^time|^id$/.test(c) ? ' class="t"' : ''}>${cell[c] ? cell[c](x) : esc(x[c])}</td>`).join('') + '</tr>').join('')
@@ -3462,6 +3548,17 @@ async function call(action, payload, waitMs) {
 let soonTimer = 0;
 let again = false;
 function soon(ms) { clearTimeout(soonTimer); soonTimer = setTimeout(() => { if (refreshing) again = true; else refresh(false); }, ms || 1500); }
+/** v0.7: a phone with no signal sent a time out late, and it takes someone off a post this laptop still showed them at. */
+function lateOuts(before, after) {
+  const now = {}; after.forEach(p => { now[p.id] = p; });
+  before.forEach(b => {
+    const p = now[b.id];
+    if (!p || b.state === 'Timed Out' || p.state !== 'Timed Out' || (b.state !== 'Deployed' && b.state !== 'On Standby') || !p.timeOut) return;
+    if (recent[b.id] && Math.abs(new Date(p.timeOut) - recent[b.id]) < 120000) return;       // timed out on this laptop
+    const pl = places()[b.place];
+    note('lateout-' + b.id + '-' + p.timeOut, person(b.id).name + ' was timed out on another device at ' + hhmm(p.timeOut) + ', so they are no longer at ' + (pl ? pl.name : 'their post') + '. If that is wrong, open their card and press Back on duty.');
+  });
+}
 async function refresh(manual, first) {
   if (TV || refreshing) return;
   if (!navigator.onLine) { if (manual) toast('No internet: showing the last copy.'); render(); return; }
@@ -3479,6 +3576,7 @@ async function refresh(manual, first) {
     const needBoot = !data || !data.bootAt || Date.now() - data.bootAt > BOOT_MS || data.date !== ymd(Date.now()) || manual || rosterChanged;
     // v0.4.1: when the last action's answer already carried the new picture, no second request is needed
     const res = !needBoot && freshNow ? freshNow : await call(needBoot ? 'bootstrap' : 'onDuty', {});
+    lateOuts((data && data.date === res.date && data.people) || [], res.people || []);
     data = Object.assign(data || {}, res, { fetchedAt: Date.now() }, needBoot ? { bootAt: Date.now(), officer: res.officer || (auth && auth.email) || '' } : {});
     settling = {};   // the tracker's latest answer now shows every action sent before it
     const last = (data.dutyDays || []).filter(d => !d.test).map(d => d.ymd).sort().pop();
@@ -3549,6 +3647,10 @@ function guide() {
     <p><b>Time in / out</b>: scan a card with the USB QR scanner (it works even when the box isn't clicked) or type an ID or name.
     The first entry of the day is a Time in; the next asks before a Time out. Spare IDs ask who is using them. <b>+ Walk-in (Spare ID)</b>: walk-ins always get a Spare ID card; pick the card, then the person or a new walk-in, who
     signs up someone without a card (with the consent ticks) and times them in.</p>
+    <p><b>Back on duty</b>: someone who already timed out can return, as often as needed. Scan their card, or open their card on screen and press
+    <b>Back on duty…</b>, then choose: <b>Back on duty</b> (they left and came back; the time away is not counted) or <b>Timed out by mistake</b>
+    (no time is lost). They return At Base; after a mistake they go back to their post unless someone took their role. <b>A phone has not sent its scan yet?</b> Don't wait: open the person's card and press
+    <b>Time in and deploy…</b>. When the phone's scan arrives, the tracker puts everything in order by the time it was made and counts it once.</p>
     <p><b>Places</b>: click a pin or a row in Places to open its card over the map (× closes it). Up to 3 cards can be open at once:
     drag a card by its title bar, click it to bring it to the front; opening a 4th takes the oldest card's spot; <b>Close all</b> in a card's title bar closes them all.
     A place needs its pin on the map before it can be set Active or Occupied.</p>
