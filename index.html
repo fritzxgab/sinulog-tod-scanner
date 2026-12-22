@@ -21,6 +21,9 @@
   TEST COPY: open the same address with ?test at the end (https://fritzxgab.github.io/sinulog-tod-scanner/?test) for
   test mode: amber TEST banner, its own storage on the phone, and the test tracker's address WEB_APP_TEST.
 
+  v1.5  22 Dec 2026  Lookup: Timed out filter, and when the person timed out (asked by Fritz; the time needs back end v0.15.1).
+                     Manual Time In is refused for someone already timed in or timed out today: the tracker ignored such an
+                     entry, but this phone showed the person as back on duty.
   v1.4  22 Dec 2026  Sex (Male / Female), optional (decided by Fritz): walk-in sign-up, Update details and Lookup's details card
                      (N/A when unknown). Shown only once the tracker is on back end v0.15, which can store it.
   v1.3.3 15 Dec 2026 Batch submissions (decided by Fritz): scans, walk-ins, Spare ID links and updates are sent together at
@@ -256,7 +259,7 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '1.4';
+const APP_VERSION = '1.5';
 const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);   // test mode: open the address with ?test
 const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
 const PREFIX = TEST ? 'todtest.' : 'tod.';                         // test and real copies never share storage
@@ -371,21 +374,21 @@ function holderOf(card) {
 /** Today's status for a person: the tracker's copy plus scans on this phone it hasn't counted yet. */
 function statusOf(id, now) {
   const today = ymd(now || Date.now());
-  let tin = null, out = false, last = null;
+  let tin = null, out = false, outAt = null, last = null;
   if (data && data.date === today) {
     const p = (data.people || []).find(x => x.id === id);
-    if (p && p.timeIn) { tin = new Date(p.timeIn).getTime(); last = tin; out = p.state === 'Timed Out'; }
+    if (p && p.timeIn) { tin = new Date(p.timeIn).getTime(); last = tin; out = p.state === 'Timed Out'; if (out && p.timeOut) outAt = new Date(p.timeOut).getTime(); }
   }
   hist.filter(h => h.holder === id && ymd(h.time) === today && (!h.sent || new Date(h.time).getTime() > syncedAt()))
     .sort((a, b) => new Date(a.time) - new Date(b.time)).forEach(h => {
       const t = new Date(h.time).getTime();
-      if (h.action === 'In') { tin = tin ? Math.min(tin, t) : t; out = false; }
-      else if (h.action === 'Out') out = true;
+      if (h.action === 'In') tin = tin ? Math.min(tin, t) : t;      // never brings back someone timed out (same as the tracker)
+      else if (h.action === 'Out') { if (tin) { out = true; outAt = t; } }
       else if (!tin) tin = t;
-      else if (!out && t - tin >= MID_MS) out = true;
+      else if (!out && t - tin >= MID_MS) { out = true; outAt = t; }
       last = Math.max(last || 0, t);
     });
-  return { tin, out, last };
+  return { tin, out, outAt, last };
 }
 
 // ---------------- Recording ----------------
@@ -459,7 +462,7 @@ function decide(scanned, holder, t, linkId) {
     const sid = record(scanned, holder, t, '', linkId);
     feedback(card.warnings.length ? 'warn' : 'ok'); showResult(card, 'Time in · ' + hhmm(t), card.warnings.length > 0, sid); return;
   }
-  if (st.out) { feedback('warn'); showResult(card, 'Already timed out today: scan not recorded', true); return; }
+  if (st.out) { feedback('warn'); showResult(card, 'Already timed out today' + (st.outAt ? ' at ' + hhmm(st.outAt) : '') + ': scan not recorded', true); return; }
   if (t - st.tin < MID_MS) {
     feedback('warn'); showResult(card, 'Scanned ' + Math.round((t - st.tin) / 60000) + ' min after time in (' + hhmm(st.tin) + '): not recorded', true); return;
   }
@@ -695,7 +698,7 @@ function updateForm(id) {
 }
 
 // ---------------- Lookup ----------------
-const FILTERS = [['all', 'All'], ['in', 'Timed in'], ['notin', 'Not timed in'], ['notcleared', 'Not cleared'], ['minor', 'Minor'], ['walkin', 'Walk-ins'], ['doctor', 'Doctors'], ['spare', 'Spare IDs']];
+const FILTERS = [['all', 'All'], ['in', 'Timed in'], ['notin', 'Not timed in'], ['out', 'Timed out'], ['notcleared', 'Not cleared'], ['minor', 'Minor'], ['walkin', 'Walk-ins'], ['doctor', 'Doctors'], ['spare', 'Spare IDs']];
 let filter = 'all';
 $('chips').innerHTML = FILTERS.map(([k, l]) => `<button data-f="${k}"${k === 'all' ? ' class="on"' : ''}>${l}</button>`).join('');
 $('chips').querySelectorAll('button').forEach(b => b.onclick = () => { filter = b.dataset.f; $('chips').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); drawList(); });
@@ -710,6 +713,7 @@ function drawList() {
     const st = statusOf(p.id, now);
     if (filter === 'in') return st.tin && !st.out;
     if (filter === 'notin') return !st.tin;
+    if (filter === 'out') return !!st.out;
     if (filter === 'notcleared') return p.clearance && !/^Cleared/.test(p.clearance);
     if (filter === 'minor') return p.minor === 'Yes';
     if (filter === 'walkin') return isWalkin(p);
@@ -721,7 +725,7 @@ function drawList() {
   $('list').innerHTML = all.slice(0, 150).map(p => {
     const st = statusOf(p.id, now);
     const s = isSpareType(p) ? (holderOf(p.id) ? 'Linked: ' + nameOf(holderOf(p.id)) : 'Not linked')
-      : st.out ? 'Out' : st.tin ? 'In since ' + hhmm(st.tin) : '';
+      : st.out ? 'Timed out' + (st.outAt ? ' at ' + hhmm(st.outAt) : '') : st.tin ? 'In since ' + hhmm(st.tin) : '';
     return `<div class="item" data-id="${esc(p.id)}"><div class="name">${esc(p.name)}</div>
       <div class="hint">${esc(p.id)}${p.category ? ' · ' + esc(p.category) : ''}${isWalkin(p) ? ' · Walk-in' : ''}${p.pending ? ' · waiting to sync' : ''}</div>
       <div>${s ? '<span class="badge' + (st.tin && !st.out ? ' in' : '') + '">' + esc(s) + '</span>' : ''}${p.minor === 'Yes' ? '<span class="badge minor">Minor</span>' : ''}${p.clearance && !/^Cleared/.test(p.clearance) ? '<span class="badge warn">Not cleared</span>' : ''}</div></div>`;
@@ -737,7 +741,7 @@ function openPerson(id) {
     $('pp-x').onclick = closeSheet; return;
   }
   const st = statusOf(id);
-  const status = st.out ? 'Timed out today' : st.tin ? 'Timed in since ' + hhmm(st.tin) : 'Not timed in today';
+  const status = st.out ? 'Timed out today' + (st.outAt ? ' at ' + hhmm(st.outAt) : '') + (st.tin ? ' (in at ' + hhmm(st.tin) + ')' : '') : st.tin ? 'Timed in since ' + hhmm(st.tin) : 'Not timed in today';
   openSheet(`<div class="big">${esc(p.name)}</div>
     <div class="hint">${esc(p.id)}${p.category ? ' · ' + esc(p.category) : ''}${isWalkin(p) ? ' · Walk-in' : ''}</div>
     <p>${esc(p.clearance || '')}${p.reason ? ' (' + esc(p.reason) + ')' : ''}<br>${hasSex() ? 'Sex: ' + esc(p.sex || 'N/A') + '<br>' : ''}<b>${esc(status)}</b></p>
@@ -765,6 +769,13 @@ function openPerson(id) {
     $('pp-show').classList.add('hidden');
   };
   const manual = (action) => {
+    // v1.5: one time in per person per day; the tracker ignores a second one, so it is refused here
+    const now = statusOf(id);
+    if (action === 'In' && now.tin) {
+      feedback('warn');
+      toast(p.name + (now.out ? ' already timed out today' + (now.outAt ? ' at ' + hhmm(now.outAt) : '') + '. A second time in is not allowed.' : ' is already timed in since ' + hhmm(now.tin) + '.'));
+      return;
+    }
     ask('Manual Time ' + action + '?', 'Record a manual Time ' + action + ' for ' + p.name + ' now (' + hhmm(Date.now()) + ')?', 'Record Time ' + action, () => {
       record(id, id, Date.now(), action, ''); feedback('ok'); toast('Manual Time ' + action + ' saved for ' + p.name + '.'); openPerson(id);
     });
