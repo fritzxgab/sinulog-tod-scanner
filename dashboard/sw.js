@@ -6,6 +6,7 @@
  * WHEN YOU CHANGE ANY DASHBOARD FILE: raise the number in VERSION below (for example to 0.2), then upload.
  * The laptop shows "A new version of the dashboard is ready" the next time it opens with internet.
  *
+ *  dashboard-0.7.4 24 Dec 2026 The old copy erases itself, and an open old page reloads at once, so one opening is enough.
  *  dashboard-0.7.3 24 Dec 2026 Moved: this old address sends people to the group's own address.
  *  dashboard-0.7.2 23 Dec 2026 Moving notice: this old address is locked while the apps move to the group's accounts.
  *  dashboard-0.7.1 22 Dec 2026 Cancel button on the rule pop-up.
@@ -26,7 +27,7 @@
  *  dashboard-0.1  14 Dec 2026  First version (Phase 4, Step 1: live view).
  */
 const PREFIX = /\/test\//.test(self.location.pathname) ? 'test-dashboard-' : 'dashboard-';
-const VERSION = PREFIX + '0.7.3';
+const VERSION = PREFIX + '0.7.4';
 const FILES = ['./', 'index.html', 'map.svg', 'manifest.webmanifest', '../logo.png', '../icon-192.png', '../icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -37,7 +38,9 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
     .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== VERSION).map((k) => caches.delete(k))))
-    .then(() => self.clients.claim()));
+    .then(() => self.clients.claim())
+    .then(() => self.clients.matchAll({ type: 'window' }))
+    .then((list) => { list.forEach((c) => { if (c.url.startsWith(self.registration.scope)) c.navigate(c.url).catch(() => {}); }); }));   // shows this version now, not at the next opening
 });
 
 self.addEventListener('message', (e) => { if (e.data === 'skip') self.skipWaiting(); });

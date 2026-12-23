@@ -393,23 +393,28 @@
   <p id="moving-p" style="margin:0 0 14px">Use the new address from now on:<br><b style="overflow-wrap:anywhere">slscicebphil.github.io/sinulog-tod/dashboard/</b></p>
   <p id="moving-wait" style="margin:0 0 14px;color:#7c4a03;font-weight:600"></p>
   <p style="margin:0 0 12px"><a id="moving-open" href="https://slscicebphil.github.io/sinulog-tod/dashboard/" target="_blank" rel="noopener" style="font:inherit;padding:12px 18px;border:0;border-radius:10px;background:#1b2a5c;color:#fff;cursor:pointer;text-decoration:none;display:inline-block">Open the new dashboard</a></p>
-  <div id="moving-old" style="display:none"><p style="margin:18px 0 10px">This laptop still has the old copy of the names. Erase it, then remove the old app.</p>
+  <div id="moving-old" style="display:none"><p id="moving-say" style="margin:18px 0 10px"></p>
   <button id="moving-erase" style="font:inherit;padding:11px 18px;border:1px solid #64748b;border-radius:10px;background:#fff;color:#1f2937;cursor:pointer">Erase the old copy</button></div>
   <button id="moving-send" style="display:none;font:inherit;padding:11px 18px;border:1px solid #64748b;border-radius:10px;background:#fff;color:#1f2937;cursor:pointer">Open the old dashboard to send them</button></div></div>
 <script>
-(function () {   // sends people on at once when nothing is saved here; otherwise the old copy is sent or erased first
-  var NEW = 'https://slscicebphil.github.io/sinulog-tod/dashboard/', PRE = 'dash.', $ = function (i) { return document.getElementById(i); }, opened = false;
+(function () {   // sends people on; first erases the old copy by itself, but only with internet and when nothing is waiting or was refused
+  var NEW = 'https://slscicebphil.github.io/sinulog-tod/dashboard/', PRE = 'dash.', $ = function (i) { return document.getElementById(i); }, opened = false, went = false;
   function get(k) { try { return JSON.parse(localStorage.getItem(PRE + k) || 'null'); } catch (e) { return null; } }
   function unsent() { var q = get('queue') || {}, t = 0; for (var k in q) if (Array.isArray(q[k])) t += q[k].length; return t; }
   function show() {
-    var c = unsent(), old = !!(get('data') || get('session'));
+    var c = unsent(), old = !!(get('data') || get('session')), refused = (get('problems') || []).length;
+    if (went) return;
+    if (!c && old && !refused && !opened && navigator.onLine) { opened = true; setTimeout(function () { opened = false; if (!unsent() && navigator.onLine) erase(); }, 2500); }
     $('moving-wait').textContent = c ? c + ' record(s) on this laptop are not sent yet. Tell a maintainer before you erase or remove the old app.' : '';
     $('moving-send').style.display = c ? 'inline-block' : 'none';
+    $('moving-say').textContent = refused ? 'The tracker did not accept ' + refused + ' record(s) from this laptop. Tell a maintainer before you erase.' : navigator.onLine ? 'Erasing the old copy of the names, then opening the new app…' : 'Connect to the internet. The old copy of the names is then erased by itself.';
     $('moving-old').style.display = !c && old ? 'block' : 'none';
-    if (!c && !old && !opened) { opened = true; setTimeout(function () { location.replace(NEW); }, 2500); }
+    if (!c && !old && !opened) { opened = went = true; setTimeout(function () { location.replace(NEW); }, 2500); }
   }
   $('moving-send').onclick = function () { $('moving').style.display = 'none'; };
-  $('moving-erase').onclick = function () { if (unsent()) return show(); if (typeof wipe === 'function') wipe('manual'); location.replace(NEW); };
+  function erase() { if (unsent()) return show(); went = true; if (typeof wipe === 'function') wipe('manual');
+    ['auth', 'session', 'data'].forEach(function (k) { localStorage.removeItem(PRE + k); }); location.replace(NEW); }
+  $('moving-erase').onclick = erase;
   show(); setInterval(show, 3000);
 })();
 </script>
@@ -551,7 +556,7 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '0.7.3';
+const APP_VERSION = '0.7.4';
 const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);
 const TV = /[?&]tv\b/.test(location.search);
 const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
