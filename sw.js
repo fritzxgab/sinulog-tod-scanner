@@ -6,6 +6,7 @@
  * WHEN YOU CHANGE ANY SCANNER FILE: raise the number in VERSION below (for example to 1.3), then upload. Phones show
  * "A new version of the scanner is ready" the next time they open the app with signal.
  *
+ *  scanner-1.6.2 24 Dec 2026 Moved: this old address sends people to the group's own address.
  *  scanner-1.6.1 23 Dec 2026 Moving notice: this old address is locked while the apps move to the group's accounts.
  *  scanner-1.6  22 Dec 2026  Back on duty: any number of returns a day; scans say In or Out.
  *  scanner-1.5  22 Dec 2026  Lookup: Timed out filter and time; no second Manual Time In on the same day.
@@ -19,7 +20,7 @@
  *  scanner-1.0  13 Dec 2026  First version.
  */
 const PREFIX = /\/test\//.test(self.location.pathname) ? 'test-scanner-' : 'scanner-';   // the test folder keeps its own copy
-const VERSION = PREFIX + '1.6.1';
+const VERSION = PREFIX + '1.6.2';
 const FILES = ['./', 'index.html', 'privacy.html', 'jsQR.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'logo.png'];
 
 self.addEventListener('install', (e) => {

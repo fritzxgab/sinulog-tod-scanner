@@ -386,18 +386,31 @@
 </style>
 </head>
 <body>
-<!-- MOVING NOTICE, 23 Dec 2026 (asked for by Fritz): locks this old address while the apps move to the group's own accounts. Undo: revert this commit. -->
-<div id="moving" role="dialog" aria-modal="true" aria-labelledby="moving-t" style="position:fixed;inset:0;z-index:9999;background:#f8fafc;color:#1f2937;display:flex;align-items:center;justify-content:center;padding:24px;font:17px/1.5 Roboto,system-ui,sans-serif">
+<!-- MOVED, 24 Dec 2026 (approved by Fritz): this old address sends people to the group's own address. Undo: revert this commit. -->
+<div id="moving" role="dialog" aria-modal="true" aria-labelledby="moving-t" style="position:fixed;inset:0;z-index:9999;overflow:auto;background:#f8fafc;color:#1f2937;display:flex;align-items:center;justify-content:center;padding:24px;font:17px/1.5 Roboto,system-ui,sans-serif">
   <div style="max-width:460px;text-align:center"><img src="../logo.png" alt="Surf Life Saving Cebu" width="96" height="96">
-  <h1 id="moving-t" style="font-size:24px;line-height:1.2;margin:16px 0 10px;color:#1b2a5c">This app is moving to a new address</h1>
-  <p style="margin:0 0 12px">Please do not use this page for now. The officers will send you the new link soon.</p>
-  <p id="moving-wait" style="margin:0 0 12px;color:#7c4a03;font-weight:600"></p><button id="moving-send" style="display:none;font:inherit;padding:12px 18px;border:0;border-radius:10px;background:#1b2a5c;color:#fff;cursor:pointer">Open the app to send them</button></div></div>
+  <h1 id="moving-t" style="font-size:24px;line-height:1.2;margin:16px 0 10px;color:#1b2a5c">This dashboard has moved</h1>
+  <p id="moving-p" style="margin:0 0 14px">Use the new address from now on:<br><b style="overflow-wrap:anywhere">slscicebphil.github.io/sinulog-tod/dashboard/</b></p>
+  <p id="moving-wait" style="margin:0 0 14px;color:#7c4a03;font-weight:600"></p>
+  <p style="margin:0 0 12px"><a id="moving-open" href="https://slscicebphil.github.io/sinulog-tod/dashboard/" target="_blank" rel="noopener" style="font:inherit;padding:12px 18px;border:0;border-radius:10px;background:#1b2a5c;color:#fff;cursor:pointer;text-decoration:none;display:inline-block">Open the new dashboard</a></p>
+  <div id="moving-old" style="display:none"><p style="margin:18px 0 10px">This laptop still has the old copy of the names. Erase it, then remove the old app.</p>
+  <button id="moving-erase" style="font:inherit;padding:11px 18px;border:1px solid #64748b;border-radius:10px;background:#fff;color:#1f2937;cursor:pointer">Erase the old copy</button></div>
+  <button id="moving-send" style="display:none;font:inherit;padding:11px 18px;border:1px solid #64748b;border-radius:10px;background:#fff;color:#1f2937;cursor:pointer">Open the old dashboard to send them</button></div></div>
 <script>
-(function () {   // counts what this device has not sent yet; the app keeps sending it by itself behind this notice
-  var box = document.getElementById('moving'), w = document.getElementById('moving-wait'), b = document.getElementById('moving-send');
-  function n() { try { var q = JSON.parse(localStorage.getItem('dash.queue') || '{}'), t = 0; for (var k in q) if (Array.isArray(q[k])) t += q[k].length; return t; } catch (e) { return 0; } }
-  function show() { var c = n(); w.textContent = c ? c + ' record(s) on this device are not sent yet. They are sent by themselves when there is internet.' : ''; b.style.display = c ? 'inline-block' : 'none'; }
-  b.onclick = function () { box.style.display = 'none'; }; show(); setInterval(show, 3000);
+(function () {   // sends people on at once when nothing is saved here; otherwise the old copy is sent or erased first
+  var NEW = 'https://slscicebphil.github.io/sinulog-tod/dashboard/', PRE = 'dash.', $ = function (i) { return document.getElementById(i); }, opened = false;
+  function get(k) { try { return JSON.parse(localStorage.getItem(PRE + k) || 'null'); } catch (e) { return null; } }
+  function unsent() { var q = get('queue') || {}, t = 0; for (var k in q) if (Array.isArray(q[k])) t += q[k].length; return t; }
+  function show() {
+    var c = unsent(), old = !!(get('data') || get('session'));
+    $('moving-wait').textContent = c ? c + ' record(s) on this laptop are not sent yet. Tell a maintainer before you erase or remove the old app.' : '';
+    $('moving-send').style.display = c ? 'inline-block' : 'none';
+    $('moving-old').style.display = !c && old ? 'block' : 'none';
+    if (!c && !old && !opened) { opened = true; setTimeout(function () { location.replace(NEW); }, 2500); }
+  }
+  $('moving-send').onclick = function () { $('moving').style.display = 'none'; };
+  $('moving-erase').onclick = function () { if (unsent()) return show(); if (typeof wipe === 'function') wipe('manual'); location.replace(NEW); };
+  show(); setInterval(show, 3000);
 })();
 </script>
 <div id="intro" aria-hidden="true"><div class="rays"></div><div class="glow"></div>
@@ -538,7 +551,7 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '0.7.2';
+const APP_VERSION = '0.7.3';
 const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);
 const TV = /[?&]tv\b/.test(location.search);
 const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;

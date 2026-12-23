@@ -55,12 +55,14 @@
 </style>
 </head>
 <body>
-<!-- MOVING NOTICE, 23 Dec 2026 (asked for by Fritz): locks this old address while the apps move to the group's own accounts. Undo: revert this commit. -->
-<div id="moving" role="dialog" aria-modal="true" aria-labelledby="moving-t" style="position:fixed;inset:0;z-index:9999;background:#f8fafc;color:#1f2937;display:flex;align-items:center;justify-content:center;padding:24px;font:17px/1.5 Roboto,system-ui,sans-serif">
+<!-- MOVED, 24 Dec 2026 (approved by Fritz): this old address sends people to the group's own address. Undo: revert this commit. -->
+<div id="moving" role="dialog" aria-modal="true" aria-labelledby="moving-t" style="position:fixed;inset:0;z-index:9999;overflow:auto;background:#f8fafc;color:#1f2937;display:flex;align-items:center;justify-content:center;padding:24px;font:17px/1.5 Roboto,system-ui,sans-serif">
   <div style="max-width:460px;text-align:center"><img src="../logo.png" alt="Surf Life Saving Cebu" width="96" height="96">
-  <h1 id="moving-t" style="font-size:24px;line-height:1.2;margin:16px 0 10px;color:#1b2a5c">This app is moving to a new address</h1>
-  <p style="margin:0 0 12px">Please do not use this page for now. The officers will send you the new link soon.</p>
-  </div></div>
+  <h1 id="moving-t" style="font-size:24px;line-height:1.2;margin:16px 0 10px;color:#1b2a5c">This ID card maker has moved</h1>
+  <p id="moving-p" style="margin:0 0 14px">Use the new address from now on:<br><b style="overflow-wrap:anywhere">slscicebphil.github.io/sinulog-tod/cards/</b></p>
+  <p style="margin:0 0 14px">Opening it now…</p>
+  <p style="margin:0"><a href="https://slscicebphil.github.io/sinulog-tod/cards/" style="font:inherit;padding:12px 18px;border:0;border-radius:10px;background:#1b2a5c;color:#fff;cursor:pointer;text-decoration:none;display:inline-block">Open the new page</a></p></div></div>
+<script>setTimeout(function () { location.replace('https://slscicebphil.github.io/sinulog-tod/cards/'); }, 2500);</script>
 <header><img src="../logo.png" alt=""><h1>ID card maker · Sinulog Tour of Duty</h1></header>
 <div class="tool">
   <h2>1. Paste the IDs</h2>

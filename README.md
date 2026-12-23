@@ -1,4 +1,6 @@
-# Sinulog Tour of Duty pages
+# Sinulog Tour of Duty pages (OLD address)
+
+**Moved on 24 December 2026.** The pages in use are at https://slscicebphil.github.io/sinulog-tod/ (repository `slscicebphil/sinulog-tod`). This repository only sends people there and is kept for its history. Make changes in the new repository.
 
 The web pages of the Sinulog Tour of Duty Tracker (Surf Life Saving Cebu). GitHub Pages publishes the `main` branch, so every change here goes live within a few minutes.
 

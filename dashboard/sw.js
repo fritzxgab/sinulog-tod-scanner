@@ -6,6 +6,7 @@
  * WHEN YOU CHANGE ANY DASHBOARD FILE: raise the number in VERSION below (for example to 0.2), then upload.
  * The laptop shows "A new version of the dashboard is ready" the next time it opens with internet.
  *
+ *  dashboard-0.7.3 24 Dec 2026 Moved: this old address sends people to the group's own address.
  *  dashboard-0.7.2 23 Dec 2026 Moving notice: this old address is locked while the apps move to the group's accounts.
  *  dashboard-0.7.1 22 Dec 2026 Cancel button on the rule pop-up.
  *  dashboard-0.7   22 Dec 2026 Back on duty (any number of returns), Time in and deploy, late time out notifications.
@@ -25,7 +26,7 @@
  *  dashboard-0.1  14 Dec 2026  First version (Phase 4, Step 1: live view).
  */
 const PREFIX = /\/test\//.test(self.location.pathname) ? 'test-dashboard-' : 'dashboard-';
-const VERSION = PREFIX + '0.7.2';
+const VERSION = PREFIX + '0.7.3';
 const FILES = ['./', 'index.html', 'map.svg', 'manifest.webmanifest', '../logo.png', '../icon-192.png', '../icon-512.png'];
 
 self.addEventListener('install', (e) => {
