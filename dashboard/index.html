@@ -386,6 +386,20 @@
 </style>
 </head>
 <body>
+<!-- MOVING NOTICE, 23 Dec 2026 (asked for by Fritz): locks this old address while the apps move to the group's own accounts. Undo: revert this commit. -->
+<div id="moving" role="dialog" aria-modal="true" aria-labelledby="moving-t" style="position:fixed;inset:0;z-index:9999;background:#f8fafc;color:#1f2937;display:flex;align-items:center;justify-content:center;padding:24px;font:17px/1.5 Roboto,system-ui,sans-serif">
+  <div style="max-width:460px;text-align:center"><img src="../logo.png" alt="Surf Life Saving Cebu" width="96" height="96">
+  <h1 id="moving-t" style="font-size:24px;line-height:1.2;margin:16px 0 10px;color:#1b2a5c">This app is moving to a new address</h1>
+  <p style="margin:0 0 12px">Please do not use this page for now. The officers will send you the new link soon.</p>
+  <p id="moving-wait" style="margin:0 0 12px;color:#7c4a03;font-weight:600"></p><button id="moving-send" style="display:none;font:inherit;padding:12px 18px;border:0;border-radius:10px;background:#1b2a5c;color:#fff;cursor:pointer">Open the app to send them</button></div></div>
+<script>
+(function () {   // counts what this device has not sent yet; the app keeps sending it by itself behind this notice
+  var box = document.getElementById('moving'), w = document.getElementById('moving-wait'), b = document.getElementById('moving-send');
+  function n() { try { var q = JSON.parse(localStorage.getItem('dash.queue') || '{}'), t = 0; for (var k in q) if (Array.isArray(q[k])) t += q[k].length; return t; } catch (e) { return 0; } }
+  function show() { var c = n(); w.textContent = c ? c + ' record(s) on this device are not sent yet. They are sent by themselves when there is internet.' : ''; b.style.display = c ? 'inline-block' : 'none'; }
+  b.onclick = function () { box.style.display = 'none'; }; show(); setInterval(show, 3000);
+})();
+</script>
 <div id="intro" aria-hidden="true"><div class="rays"></div><div class="glow"></div>
   <div class="nino-wrap"><svg class="nino" viewBox="0 0 120 170" aria-label="Sto. Niño">
   <defs><linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe38a"/><stop offset=".5" stop-color="#fdc82e"/><stop offset="1" stop-color="#e0a21a"/></linearGradient>
@@ -524,7 +538,7 @@ const CONFIG = {
   WEB_APP: 'https://script.google.com/macros/s/AKfycbxYTZjQkfu8C1CNrPHpow8iciyzMyG-g2EkEQe3Cq8X4tyVyb8o_EVOuwt99TV5xUi2IA/exec',
   CLIENT_ID: '555116379546-kisdasve1n194vkejhlfo8dobt02fq09.apps.googleusercontent.com'
 };
-const APP_VERSION = '0.7.1';
+const APP_VERSION = '0.7.2';
 const TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);
 const TV = /[?&]tv\b/.test(location.search);
 const API_URL = TEST ? CONFIG.WEB_APP_TEST : CONFIG.WEB_APP;
